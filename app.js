@@ -1488,6 +1488,12 @@
 
     loadAll();
 
+    // 주소에 ?tab=route|shops|share|places 가 있으면 그 탭으로 시작 (모바일 미리보기 등)
+    try {
+      var qtab = new URLSearchParams(location.search).get('tab');
+      if (qtab && els.views[qtab]) ui.tab = qtab;
+    } catch (e) {}
+
     els.tabs.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.tab') : null;
       if (!b) return;
