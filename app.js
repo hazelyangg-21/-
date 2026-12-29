@@ -74,7 +74,7 @@
   var idSeq = 0;
   function newId(prefix) {
     idSeq += 1;
-    return prefix + Date.now().toString(36) + idSeq.toString(36);
+    return prefix + Date.now().toString(36) + idSeq.toString(36) + Math.random().toString(36).slice(2,8);
   }
 
   function normPlace(o) {
@@ -170,6 +170,7 @@
     state.updatedAt = Date.now();
     var ok = Storage.adapter.save(state);
     if (!ok) toast('이 브라우저에 저장하지 못했어요 (저장 공간 확인)');
+    saveCloudChange();
   }
 
   function loadAll() {
@@ -816,43 +817,21 @@
   // ④ 공유
   // ─────────────────────────────────────────────
   function renderShare() {
-    var saved = state.updatedAt ? formatDateTime(state.updatedAt) : '아직 바뀐 것 없음 (기본 데이터)';
-    els.views.share.innerHTML =
-      '<section class="share-card">' +
-        '<h2>지금은 이 브라우저에만 저장돼요</h2>' +
-        '<p>서버 없이 <b>이 기기의 저장 공간(localStorage)</b>에 바뀔 때마다 자동 저장돼요. 그래서 폰과 PC, 현서와 은서 화면은 서로 자동으로 안 맞춰져요. 아래 <b>변경본 링크</b>를 카톡으로 보내면 한 번에 같은 내용으로 맞출 수 있어요.</p>' +
-        '<div class="status-row">마지막 저장: ' + esc(saved) + ' · 장소 ' + state.places.length + '곳 · 샵 ' + state.shops.length + '개</div>' +
-      '</section>' +
-      '<section class="share-card">' +
-        '<h2>카톡으로 최신 플랜 보내기</h2>' +
-        '<p>지금 별점·슬롯·날짜·순서·샵 정보 중 바뀐 것만 링크 하나에 압축해서 담아요. 받은 사람이 링크를 열면 <b>“' + esc(prefs.sender) + '님이 보낸 최신 플랜을 불러올까요?”</b> 창이 뜨고, 불러오기를 누르면 1탭으로 반영돼요.</p>' +
-        '<div class="who-line"><span class="label">보내는 사람</span>' +
-          '<div class="seg" role="group" aria-label="보내는 사람 선택">' +
-            '<button type="button" class="' + (prefs.sender === '현서' ? 'on' : '') + '" data-act="who" data-who="현서" aria-pressed="' + (prefs.sender === '현서' ? 'true' : 'false') + '">현서</button>' +
-            '<button type="button" class="' + (prefs.sender === '은서' ? 'on' : '') + '" data-act="who" data-who="은서" aria-pressed="' + (prefs.sender === '은서' ? 'true' : 'false') + '">은서</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="share-actions"><button type="button" class="btn btn-primary btn-block" data-act="make-link">변경본 링크 복사</button></div>' +
-        '<textarea class="share-text" id="shareLinkOut" readonly placeholder="‘변경본 링크 복사’를 누르면 여기에 링크가 나와요">' + esc(ui.shareLink) + '</textarea>' +
-        '<ol class="steps">' +
-          '<li>링크 복사 → 카톡으로 보내기</li>' +
-          '<li>받는 사람이 링크를 열면 “' + esc(prefs.sender) + '님이 보낸 최신 플랜을 불러올까요?” 창이 떠요</li>' +
-          '<li>불러오기를 누르면 바로 반영 · 서로 고친 부분은 다시 링크를 주고받으면 돼요 (자동 합치기는 아니에요)</li>' +
-        '</ol>' +
-      '</section>' +
-      '<section class="share-card">' +
-        '<h2>JSON 백업 / 붙여넣기 불러오기</h2>' +
-        '<p>전체 데이터를 글자로 복사해 두거나, 다른 기기에서 복사한 JSON을 그대로 붙여넣어 불러올 수 있어요. 별점·슬롯·좌표까지 모두 담겨요.</p>' +
-        '<div class="share-actions"><button type="button" class="btn btn-block" data-act="json-copy">JSON 백업 복사</button></div>' +
-        '<textarea class="share-text" id="jsonOut" readonly placeholder="JSON 백업을 누르면 여기에 보여요">' + esc(ui.jsonOut) + '</textarea>' +
-        '<textarea class="share-text" id="jsonIn" placeholder="여기에 JSON 백업을 붙여넣고 아래 버튼을 눌러 주세요">' + esc(ui.jsonIn) + '</textarea>' +
-        '<div class="share-actions"><button type="button" class="btn btn-block" data-act="json-load">붙여넣은 JSON 불러오기</button></div>' +
-      '</section>' +
-      '<section class="share-card danger">' +
-        '<h2>기본 데이터로 초기화</h2>' +
-        '<p>별점·추가·수정·순서가 모두 지워지고 처음 기본 목록으로 돌아가요. 되돌릴 수 없어요.</p>' +
-        '<div class="share-actions"><button type="button" class="btn btn-danger btn-block" data-act="reset">기본 데이터로 되돌리기</button></div>' +
-      '</section>';
+    var saved=state.updatedAt ? formatDateTime(state.updatedAt) : '기본 데이터';
+    els.views.share.innerHTML=
+      '<section class="share-card"><h2>실시간 공동 여행 플래너</h2>'+
+      '<p>같은 링크로 로그인하면 별점, 장소, 날짜, 동선, 뷰티샵 정보가 자동으로 함께 저장돼요.</p>'+
+      '<div class="status-row" id="cloudInlineStatus">'+esc(cloud.status)+'</div>'+
+      '<div class="status-row">마지막 변경: '+esc(saved)+' · 장소 '+state.places.length+'곳 · 샵 '+state.shops.length+'개</div>'+
+      '<div class="share-actions"><button type="button" class="btn btn-primary btn-block" data-act="make-link">공동 플래너 링크 복사</button></div>'+
+      '<textarea class="share-text" id="shareLinkOut" readonly placeholder="공동 플래너 링크">'+esc(ui.shareLink)+'</textarea></section>'+
+      '<section class="share-card"><h2>JSON 백업 / 복원</h2><p>기존 플래너에서 복사한 백업이 있다면 여기에 붙여넣을 수 있어요. 복원 시 공동 일정이 변경돼요.</p>'+
+      '<div class="share-actions"><button type="button" class="btn btn-block" data-act="json-copy">JSON 백업 복사</button></div>'+
+      '<textarea class="share-text" id="jsonOut" readonly>'+esc(ui.jsonOut)+'</textarea>'+
+      '<textarea class="share-text" id="jsonIn" placeholder="백업 JSON을 여기에 붙여넣어 주세요">'+esc(ui.jsonIn)+'</textarea>'+
+      '<div class="share-actions"><button type="button" class="btn btn-block" data-act="json-load">공동 데이터 복원</button></div></section>'+
+      '<section class="share-card danger"><h2>모두 초기화</h2><p>허용된 모든 계정의 공동 별점과 수정 사항을 기본 데이터로 되돌려요.</p>'+
+      '<button type="button" class="btn btn-danger btn-block" data-act="reset">공동 데이터 초기화</button></section>';
   }
 
   // ─────────────────────────────────────────────
@@ -1304,19 +1283,9 @@
   }
 
   function makeShareLink() {
-    var link = '';
-    try { link = buildShareLink(); } catch (e) { toast('링크를 만들지 못했어요'); return; }
-    ui.shareLink = link;
-    renderShare();
-    var ta = document.getElementById('shareLinkOut');
-    if (ta) ta.value = link;
-    copyText(link).then(function (ok) {
-      if (ok) toast('변경본 링크를 복사했어요 — 카톡으로 보내면 돼요');
-      else {
-        if (ta) { ta.focus(); ta.select(); }
-        toast('자동 복사가 안 돼요 — 아래 링크를 길게 눌러 복사해 주세요');
-      }
-    });
+    var link=location.origin+location.pathname;
+    ui.shareLink=link;renderShare();
+    copyText(link).then(function(ok){toast(ok?'공동 플래너 링크를 복사했어요':'링크를 길게 눌러 복사해 주세요');});
   }
 
   function copyJson() {
@@ -1334,6 +1303,7 @@
   function loadJsonFromText() {
     var raw = (ui.jsonIn || '').trim();
     if (!raw) { toast('붙여넣은 JSON이 없어요'); return; }
+    if (!window.confirm('현재 공동 일정을 백업 내용으로 바꿀까요? 모든 사용자에게 반영됩니다.')) return;
     try {
       var obj = JSON.parse(raw);
       if (!obj || !Array.isArray(obj.places) || !Array.isArray(obj.shops)) throw new Error('shape');
@@ -1349,7 +1319,7 @@
   }
 
   function resetAll() {
-    if (!window.confirm('모든 별점·추가·수정이 사라지고 기본 데이터로 돌아가요. 계속할까요?')) return;
+    if (!window.confirm('모든 계정의 공동 별점·추가·수정이 사라지고 기본 데이터로 돌아가요. 계속할까요?')) return;
     state = defaultState();
     saveState();
     ui.shareLink = '';
@@ -1477,6 +1447,205 @@
     if (e.target && e.target.id === 'jsonIn') ui.jsonIn = e.target.value;
   }
 
+
+  // ── Firebase: shared state, Google sign-in, field-level concurrent merge ──
+  var CLOUD_OUTBOX_KEY = 'dalian-trip-cloud-outbox-v1';
+  var cloud = { ready:false, user:null, status:'연결 준비 중', base:null, queue:[], busy:false, latest:null, unsubscribe:null };
+  var fb = {};
+  function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+  function stateData(s) {
+    return { places:s.places.map(normPlace), shops:s.shops.map(normShop), updatedAt:s.updatedAt || null };
+  }
+  function makeCloudPatch(before, after) {
+    var patch = {};
+    ['places','shops'].forEach(function (key) {
+      var old = new Map(before[key].map(function (x) { return [x.id,x]; }));
+      var newer = new Map(after[key].map(function (x) { return [x.id,x]; }));
+      var changes = [];
+      old.forEach(function (x,id) { if (!newer.has(id)) changes.push({id:id,remove:true}); });
+      newer.forEach(function (x,id) {
+        var prior=old.get(id);
+        if (!prior) { changes.push({id:id,add:clone(x)}); return; }
+        var fields = {};
+        Object.keys(x).forEach(function (k) { if(k!=='id' && JSON.stringify(prior[k])!==JSON.stringify(x[k])) fields[k]=x[k]; });
+        if (Object.keys(fields).length) changes.push({id:id,fields:fields});
+      });
+      patch[key] = changes;
+    });
+    return patch;
+  }
+  function applyCloudPatch(current, patch) {
+    var result=clone(current);
+    ['places','shops'].forEach(function (key) {
+      (patch[key] || []).forEach(function (c) {
+        var i=result[key].findIndex(function (x) { return x.id===c.id; });
+        if (c.remove) { if(i>=0) result[key].splice(i,1); }
+        else if(c.add) { if(i<0) result[key].push(clone(c.add)); else Object.assign(result[key][i],c.add); }
+        else if(c.fields && i>=0) Object.assign(result[key][i],c.fields);
+      });
+    });
+    result.updatedAt=Date.now();
+    return stateData(result);
+  }
+  function persistCloudQueue() {
+    try { localStorage.setItem(CLOUD_OUTBOX_KEY,JSON.stringify(cloud.queue)); } catch(e) { toast('동기화 대기 변경을 기기에 저장하지 못했어요'); }
+  }
+  function readCloudQueue() {
+    try { var q=JSON.parse(localStorage.getItem(CLOUD_OUTBOX_KEY)||'[]'); return Array.isArray(q)?q:[]; }
+    catch(e){return [];}
+  }
+  function showCloudStatus(message) {
+    cloud.status=message;
+    var bar=document.getElementById('cloudSyncBar');
+    if(bar){
+      bar.querySelector('[data-cloud-status]').textContent=message;
+      bar.querySelector('[data-cloud-retry]').hidden=cloud.busy || !cloud.queue.length;
+      bar.querySelector('[data-cloud-logout]').hidden=!cloud.user;
+    }
+    var inline=document.getElementById('cloudInlineStatus'); if(inline) inline.textContent=message;
+  }
+  function showCloudGate(message,canLogin) {
+    var gate=document.getElementById('cloudGate');
+    if(!gate) return;
+    gate.hidden=false; gate.style.display='flex';
+    gate.querySelector('[data-cloud-message]').textContent=message;
+    gate.querySelector('[data-cloud-login]').hidden=!canLogin;
+    gate.querySelector('[data-cloud-switch]').hidden=!cloud.user;
+    gate.querySelector('[data-cloud-refresh]').hidden=canLogin;
+  }
+  function hideCloudGate() {
+    var gate=document.getElementById('cloudGate'); if(gate){gate.hidden=true;gate.style.display='none';}
+  }
+  function initCloudUI() {
+    var css=document.createElement('style'); css.textContent='#cloudGate [hidden],#cloudSyncBar [hidden]{display:none!important}'; document.head.appendChild(css);
+    var bar=document.createElement('div');
+    bar.id='cloudSyncBar';
+    bar.style.cssText='position:sticky;top:0;z-index:90;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 14px;background:#fff8fa;color:#533d45;border-bottom:1px solid #f2dce4;font:600 12px/1.45 system-ui,sans-serif';
+    bar.innerHTML='<span data-cloud-status>연결 준비 중…</span><span style="display:flex;gap:8px"><button class="btn" type="button" data-cloud-retry hidden>다시 저장</button><button class="btn" type="button" data-cloud-logout hidden>로그아웃</button></span>';
+    document.body.prepend(bar);
+    var gate=document.createElement('div');
+    gate.id='cloudGate';
+    gate.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#fff8fa;display:flex;align-items:center;justify-content:center;padding:22px;overflow:auto;font-family:system-ui,sans-serif';
+    gate.innerHTML='<div style="width:min(100%,390px);padding:28px;border-radius:24px;background:#fff;border:1px solid #f2dce4;box-shadow:0 12px 42px #55344618;text-align:center;color:#392e34"><h2 style="font-size:24px;margin:0 0 12px">대련 여행 플래너</h2><p data-cloud-message style="font-size:15px;line-height:1.65;margin:0 0 22px;white-space:pre-line">연결 준비 중…</p><button type="button" class="btn btn-primary btn-block" data-cloud-login hidden>Google 계정으로 로그인</button><button type="button" class="btn btn-block" data-cloud-switch hidden>다른 계정으로 로그인</button><button type="button" class="btn btn-block" data-cloud-refresh hidden>새로고침</button></div>';
+    document.body.appendChild(gate);
+    gate.querySelector('[data-cloud-login]').addEventListener('click',function(){
+      if(!fb.auth) return;
+      showCloudGate('Google 로그인 중…',false);
+      var provider=new fb.GoogleAuthProvider();
+      provider.setCustomParameters({prompt:'select_account'});
+      fb.signInWithPopup(fb.auth,provider).catch(function(e){
+        showCloudGate('로그인하지 못했어요. Safari 또는 Chrome에서 정식 GitHub Pages 링크를 열고 다시 시도해 주세요.\n('+ (e.code || '연결 오류') +')',true);
+      });
+    });
+    gate.querySelector('[data-cloud-switch]').addEventListener('click',function(){if(fb.auth) fb.signOut(fb.auth);});
+    gate.querySelector('[data-cloud-refresh]').addEventListener('click',function(){location.reload();});
+    bar.querySelector('[data-cloud-retry]').addEventListener('click',flushCloudQueue);
+    bar.querySelector('[data-cloud-logout]').addEventListener('click',function(){
+      if(cloud.queue.length){toast('저장 대기 중인 변경이 있어요. 먼저 저장해 주세요.');return;}
+      fb.signOut(fb.auth);
+    });
+    window.addEventListener('online',function(){if(cloud.ready)flushCloudQueue();});
+  }
+  function loadRemoteState(data) {
+    if(!data || !Array.isArray(data.places) || !Array.isArray(data.shops)) throw new Error('공유 데이터 형식 오류');
+    return stateData(data);
+  }
+  function acceptRemote(data) {
+    if(!cloud.ready || cloud.busy || cloud.queue.length) return;
+    state=loadRemoteState(data);
+    cloud.base=clone(state);
+    Storage.adapter.save(state);
+    render();
+    showCloudStatus('● 실시간 공유 중 · ' + (cloud.user.displayName || 'Google 계정'));
+  }
+  function saveCloudChange() {
+    if(!cloud.ready || !cloud.base) return;
+    var patch=makeCloudPatch(cloud.base,state);
+    cloud.base=clone(state);
+    if(!patch.places.length && !patch.shops.length) return;
+    cloud.queue.push(patch); persistCloudQueue(); flushCloudQueue();
+  }
+  async function flushCloudQueue() {
+    if(!cloud.ready || cloud.busy || !cloud.queue.length) return;
+    cloud.busy=true;
+    showCloudStatus('변경 내용 공유 중…');
+    try {
+      while(cloud.queue.length && cloud.ready) {
+        var patch=cloud.queue[0];
+        await fb.runTransaction(fb.db,async function(tx){
+          var snap=await tx.get(fb.ref);
+          if(!snap.exists()) throw new Error('공유 데이터가 사라졌어요');
+          var next=applyCloudPatch(loadRemoteState(snap.data()),patch);
+          tx.set(fb.ref,next);
+        });
+        cloud.queue.shift(); persistCloudQueue();
+      }
+      cloud.busy=false;
+      if(cloud.ready && !cloud.queue.length) {
+        var snap=await fb.getDocFromServer(fb.ref);
+        if(snap.exists() && !cloud.busy && !cloud.queue.length) acceptRemote(snap.data());
+      }
+    } catch(e) {
+      cloud.busy=false;
+      showCloudStatus('⚠ 공유 저장 실패 · 기기에 대기 중 (다시 저장)');
+      if(!cloud.queue.length) showCloudStatus('⚠ 최신 공유 상태 확인 실패 · 인터넷 연결 확인');
+    }
+  }
+  async function connectCloudUser(user) {
+    if(cloud.unsubscribe){cloud.unsubscribe();cloud.unsubscribe=null;}
+    cloud.ready=false;cloud.user=user;cloud.base=null;
+    if(!user){showCloudStatus('로그인 필요');showCloudGate('현서와 은서가 같은 일정과 별점을 함께 사용할 수 있어요. 허용된 Google 계정으로 로그인해 주세요.',true);return;}
+    showCloudGate('공유 일정 불러오는 중…',false);
+    try{
+      var first=await fb.runTransaction(fb.db,async function(tx){
+        var snap=await tx.get(fb.ref);
+        if(snap.exists())return loadRemoteState(snap.data());
+        var initial=stateData(state);
+        tx.set(fb.ref,initial);
+        return initial;
+      });
+      if(cloud.user!==user)return;
+      cloud.queue=readCloudQueue();
+      cloud.queue.forEach(function(p){first=applyCloudPatch(first,p);});
+      state=first;cloud.base=clone(state);cloud.ready=true;
+      Storage.adapter.save(state);
+      hideCloudGate();render();
+      showCloudStatus('● 실시간 공유 중 · ' + (user.displayName || 'Google 계정'));
+      cloud.unsubscribe=fb.onSnapshot(fb.ref,{includeMetadataChanges:true},function(snap){
+        if(!snap.exists() || snap.metadata.hasPendingWrites) return;
+        if(snap.metadata.fromCache){if(!cloud.busy) showCloudStatus('인터넷 연결 확인 중 · 기기 저장 내용 표시');return;}
+        try{acceptRemote(snap.data());}catch(e){showCloudStatus('⚠ 공유 데이터 오류');}
+      },function(){showCloudStatus('⚠ 실시간 연결 오류 · 새로고침해 주세요');});
+      if(cloud.queue.length)flushCloudQueue();
+    }catch(e){
+      cloud.ready=false;
+      showCloudStatus('접근 권한 또는 연결 오류');
+      showCloudGate('공유 일정에 접속하지 못했어요. 허용된 Google 계정인지 확인하고 다시 시도해 주세요.\n('+ (e.code || '연결 오류') +')',false);
+    }
+  }
+  async function startCloudSync() {
+    initCloudUI();
+    try {
+      var root='https://www.gstatic.com/firebasejs/13.5.1/';
+      var mods=await Promise.all([import(root+'firebase-app.js'),import(root+'firebase-auth.js'),import(root+'firebase-firestore.js')]);
+      var a=mods[0], auth=mods[1], db=mods[2];
+      var app=a.initializeApp({
+        apiKey:'AIzaSyBEBwi9IdWnohYPDCYdOJxTnJ3ZTb3oK4A',
+        authDomain:'dalian-trip-17831.firebaseapp.com',
+        projectId:'dalian-trip-17831',
+        storageBucket:'dalian-trip-17831.firebasestorage.app',
+        messagingSenderId:'626121085221',
+        appId:'1:626121085221:web:5b89fc1fcd083a0bb0cacc'
+      });
+      fb=Object.assign({},auth,db,{auth:auth.getAuth(app),db:db.getFirestore(app)});
+      fb.ref=db.doc(fb.db,'trips','dalian-2027');
+      auth.onAuthStateChanged(fb.auth,connectCloudUser);
+    } catch(e) {
+      showCloudStatus('Firebase 연결 실패');
+      showCloudGate('공유 서비스를 불러오지 못했어요. 인터넷 연결 후 다시 열어 주세요.',false);
+    }
+  }
+
   function boot() {
     // 헤더 = 확정 항공·숙소 픽스 요약 (읽기 전용)
     document.getElementById('heroFlightOut').textContent = DATA.info.flightOut;
@@ -1516,14 +1685,9 @@
     document.addEventListener('input', onDocInput);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
 
-    var payload = readHashPayload();
+    if (location.hash && location.hash.indexOf('#data=')===0) history.replaceState(null,'',location.pathname+location.search);
     render();
-    if (payload) {
-      openImportModal(payload);
-    } else if (location.hash && location.hash.indexOf('#data=') === 0) {
-      history.replaceState(null, '', location.pathname + location.search);
-      toast('공유 링크를 읽을 수 없어요');
-    }
+    startCloudSync();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
