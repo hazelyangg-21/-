@@ -1347,6 +1347,22 @@
         copyText(el.getAttribute('data-text')||'').then(function(ok){toast(ok?'중국어 복사했어요':'복사하지 못했어요');});break;
       case 'dp-edit-photo':
         var photoPlace=findPlace(id);if(photoPlace)editPhoto(photoPlace);break;
+      case 'wish-filter':
+        var fv = el.getAttribute('data-val');
+        wishFilter = (fv === '현서' || fv === '은서') ? fv : 'all';
+        renderPrep(); break;
+      case 'wish-add':
+        openWishModal(null); break;
+      case 'wish-edit': {
+        var wItem = null;
+        wishItems().forEach(function (x) { if (x.id === id) wItem = x; });
+        if (wItem && wItem.custom) openWishModal(wItem);
+        break;
+      }
+      case 'wish-del':
+        deleteWishItem(id); break;
+      case 'wish-restore':
+        restoreDefaultWish(); break;
       case 'set-cat':
         ui.cat = el.getAttribute('data-val'); renderPlaces(); break;
       case 'toggle-must':
@@ -1426,6 +1442,8 @@
     var id = el.getAttribute('data-id');
     if (act === 'dp-check') {
       writePrep(el.getAttribute('data-key'),el.checked);
+    } else if (act === 'wish-check') {
+      toggleWishCheck(el.getAttribute('data-who'), el.getAttribute('data-id'), el.checked);
     } else if (act === 'date') {
       setPlaceDate(id, el.value);
     } else if (act === 'slot') {
@@ -1704,7 +1722,8 @@
     ['sweet','군고구마','中栗烤红瑶蜜薯',''],
     ['noodle','게알 비빔면','白象 蟹黄拌面',''],
     ['hotpot','훠궈 당면','食族人 火锅粉',''],
-    ['tomato','토마토 달걀면','茄皇 鸡蛋面','']
+    ['tomato','토마토 달걀면','茄皇 鸡蛋面',''],
+    ['haoxianglai','구름 양지감로 (하오샹라이 PB)','云朵杨枝甘露','','하오샹라이(好想来) PB · 건망고+마시멜로 필링+건자몽+건복숭아']
   ];
   function safePhotoUrl(raw) {
     try{var u=new URL(String(raw||''));return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=1500?u.href:'';}catch(e){return '';}
@@ -1739,12 +1758,151 @@
       writePrep(prepPhotoKey(p),url);closeModal();
     });
   }
+  // ── 쇼핑 위시리스트: 현서·은서 칸 분리 + 직접 추가/수정/삭제 ──
+  var wishFilter = 'all';
+  function normWishTarget(t) { return (t === '현서' || t === '은서') ? t : '같이'; }
+  function wishCustomList() {
+    var raw = prep.data.customWishlist;
+    if (!Array.isArray(raw)) return [];
+    var del = Array.isArray(prep.data.deletedWishlistIds) ? prep.data.deletedWishlistIds : [];
+    return raw.filter(function (w) { return w && typeof w === 'object' && w.id && del.indexOf(w.id) === -1; });
+  }
+  function wishItems() {
+    var del = Array.isArray(prep.data.deletedWishlistIds) ? prep.data.deletedWishlistIds : [];
+    var list = BUY_LIST.filter(function (r) { return del.indexOf(r[0]) === -1; }).map(function (r) { return { id: r[0], name: r[1], zh: r[2], price: r[3] || '', note: r[4] || '', target: '같이', custom: false }; });
+    wishCustomList().forEach(function (w) {
+      list.push({ id: String(w.id), name: String(w.name || ''), zh: String(w.zh || ''), price: String(w.price || ''), note: String(w.note || ''), target: normWishTarget(w.target), custom: true });
+    });
+    return list;
+  }
+  function wishCheckedFor(who, item) {
+    var map = prep.data.wishlistChecks;
+    var key = who + '_' + item.id;
+    if (map && typeof map === 'object' && typeof map[key] === 'boolean') return map[key] === true;
+    if (!item.custom && prep.data['buy_' + item.id] === true) return true; // 이전 공용 '구매' 체크와 호환
+    return false;
+  }
+  function wishlistHtml() {
+    var all = wishItems();
+    var shown = all.filter(function (it) { return wishFilter === 'all' || it.target === wishFilter || it.target === '같이'; });
+    function stat(who, label) {
+      var rel = all.filter(function (it) { return it.target === label || it.target === '같이'; });
+      return { done: rel.filter(function (it) { return wishCheckedFor(who, it); }).length, total: rel.length };
+    }
+    var hs = stat('h', '현서'), es = stat('e', '은서');
+    var countAll = all.length;
+    var countH = all.filter(function (it) { return it.target === '현서' || it.target === '같이'; }).length;
+    var countE = all.filter(function (it) { return it.target === '은서' || it.target === '같이'; }).length;
+    function filterChip(val, label, n) {
+      var on = wishFilter === val;
+      return '<button type="button" class="chip wish-chip' + (on ? ' active' : '') + '" data-act="wish-filter" data-val="' + val + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + label + '<span class="n">' + n + '</span></button>';
+    }
+    function bar(who, label, s) {
+      var pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+      return '<div class="wish-prog"><span class="wish-prog-who ' + who + '">' + label + '</span><div class="wish-prog-track"><span class="' + who + '" style="width:' + pct + '%"></span></div><b>' + s.done + '/' + s.total + '</b></div>';
+    }
+    var dis = prep.ready ? '' : ' disabled';
+    function chk(who, item, on) {
+      return '<label class="wish-chk ' + who + (on ? ' on' : '') + '"><input type="checkbox" data-act="wish-check" data-who="' + who + '" data-id="' + esc(item.id) + '" aria-label="' + esc((who === 'h' ? '현서 ' : '은서 ') + item.name + ' 구매') + '"' + (on ? ' checked' : '') + dis + '></label>';
+    }
+    var rows = shown.map(function (it) {
+      var hc = wishCheckedFor('h', it), ec = wishCheckedFor('e', it);
+      var tcls = it.target === '현서' ? 'h' : it.target === '은서' ? 'e' : 'a';
+      var zhHtml = it.zh ? '<div class="wish-zh"><span>' + esc(it.zh) + '</span><button type="button" class="wish-copy" data-act="dp-copy" data-text="' + esc(it.zh) + '">복사</button></div>' : '';
+      var meta = [];
+      if (it.price) meta.push(esc(it.price));
+      if (it.note) meta.push(esc(it.note));
+      var metaHtml = meta.length ? '<div class="wish-meta">' + meta.join(' · ') + '</div>' : '';
+      var tools = '<div class="wish-actions">' + (it.custom ? '<button type="button" class="wish-mini" data-act="wish-edit" data-id="' + esc(it.id) + '">수정</button>' : '') + '<button type="button" class="wish-mini danger" data-act="wish-del" data-id="' + esc(it.id) + '">삭제</button></div>';
+      return '<div class="wish-row' + ((hc && ec) ? ' all-done' : '') + '"><div class="wish-info"><div class="wish-top"><b class="wish-name">' + esc(it.name) + '</b><span class="wish-tag ' + tcls + '">' + esc(it.target) + '</span></div>' + zhHtml + metaHtml + tools + '</div>' + chk('h', it, hc) + chk('e', it, ec) + '</div>';
+    }).join('');
+    if (!rows) rows = '<p class="dp-muted wish-empty">' + (wishFilter === 'all' ? '위시리스트가 비어 있어요. 아래 버튼으로 추가해 보세요!' : esc(wishFilter) + ' 담당 항목이 아직 없어요. 새 항목을 추가해 보세요!') + '</p>';
+    var hiddenDefaults = (Array.isArray(prep.data.deletedWishlistIds) ? prep.data.deletedWishlistIds : []).filter(function (idd) { return BUY_LIST.some(function (r) { return r[0] === idd; }); }).length;
+    var restoreLine = hiddenDefaults ? '<p class="dp-muted wish-restore">기본 항목 ' + hiddenDefaults + '개 숨김 <button type="button" class="wish-mini" data-act="wish-restore">되돌리기</button></p>' : '';
+    var lock = (prep.ready && prep.user) ? '' : '<p class="wish-lock">🔒 로그인 후 공동 저장됩니다 · 지금은 보기만 돼요</p>';
+    return '<section class="card dp-section" id="dpWish"><h2>장보기 위시리스트 <small>' + all.length + '종</small></h2>' +
+      '<p class="dp-muted">노션에 기록한 후보 + 직접 추가한 항목. 가격은 메모 기준이라 현장 확인! <b>체크 = 그 사람이 샀어요.</b></p>' + lock +
+      '<div class="wish-progress">' + bar('h', '현서', hs) + bar('e', '은서', es) + '</div>' +
+      '<div class="wish-tools"><div class="wish-filters" role="group" aria-label="누구 담당 보기">' + filterChip('all', '전체', countAll) + filterChip('현서', '현서', countH) + filterChip('은서', '은서', countE) + '</div>' +
+      '<button type="button" class="btn btn-primary wish-add" data-act="wish-add">+ 위시리스트 추가</button></div>' +
+      '<div class="wish-head"><span>항목</span><b class="h">현서</b><b class="e">은서</b></div>' +
+      '<div class="wish-list">' + rows + '</div>' + restoreLine + '</section>';
+  }
+  function toggleWishCheck(who, id, checked) {
+    if (who !== 'h' && who !== 'e') return;
+    var fields = { wishlistChecks: {} };
+    fields.wishlistChecks[who + '_' + id] = !!checked;
+    writePrepFields(fields);
+  }
+  function openWishModal(item) {
+    var isEdit = !!item;
+    var v = item || { name: '', zh: '', price: '', note: '', target: '같이' };
+    var optHtml = ['현서', '은서', '같이'].map(function (t) {
+      return '<label class="wish-radio"><input type="radio" name="target" value="' + t + '"' + (normWishTarget(v.target) === t ? ' checked' : '') + '><span>' + t + '</span></label>';
+    }).join('');
+    openModal('<div class="modal-head"><h2>' + (isEdit ? '위시리스트 수정' : '위시리스트 추가') + '</h2><button type="button" class="modal-close" data-act="modal-close" aria-label="닫기">✕</button></div>' +
+      '<form class="modal-body" id="wishForm" novalidate>' +
+      ((prep.ready && prep.user) ? '' : '<p class="wish-lock">🔒 로그인 후 공동 저장됩니다. 지금은 미리보기만 돼요.</p>') +
+      '<div class="field"><label for="w-name">항목명 *</label><input id="w-name" name="name" required maxlength="60" placeholder="예: 차지 밀크티 티백" value="' + esc(v.name) + '"></div>' +
+      '<div class="field"><label for="w-zh">중국어명 (복사·검색용, 선택)</label><input id="w-zh" name="zh" maxlength="80" placeholder="예: 霸王茶姬 伯牙绝弦" value="' + esc(v.zh) + '"></div>' +
+      '<div class="field-row"><div class="field"><label for="w-price">예상 가격 (선택)</label><input id="w-price" name="price" maxlength="30" placeholder="예: 43~53元" value="' + esc(v.price) + '"></div>' +
+      '<div class="field"><label>누가 살 거야?</label><div class="wish-radios" role="radiogroup" aria-label="담당 선택">' + optHtml + '</div></div></div>' +
+      '<div class="field"><label for="w-note">메모 (선택)</label><textarea id="w-note" name="note" maxlength="200" placeholder="예: 칭니와 상업거리점에서 사기">' + esc(v.note) + '</textarea></div>' +
+      '<div class="modal-foot"><button type="button" class="btn" data-act="modal-close">취소</button><button type="submit" class="btn btn-primary">' + (isEdit ? '저장' : '추가') + '</button></div>' +
+      '</form>');
+    var form = document.getElementById('wishForm');
+    if (!form) return;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var fd = new FormData(form);
+      var name = String(fd.get('name') || '').trim();
+      var zh = String(fd.get('zh') || '').trim();
+      var price = String(fd.get('price') || '').trim();
+      var note = String(fd.get('note') || '').trim();
+      var target = normWishTarget(String(fd.get('target') || '같이'));
+      if (!name) { toast('항목명을 입력해 주세요'); var inp = document.getElementById('w-name'); if (inp) inp.focus(); return; }
+      if (!prep.ready || !prep.user) { toast('로그인 후 공동 저장됩니다'); return; }
+      if (isEdit) {
+        var next = wishCustomList().map(function (w) {
+          return w.id === item.id ? Object.assign({}, w, { name: name, zh: zh, price: price, note: note, target: target }) : w;
+        });
+        writePrepFields({ customWishlist: next });
+        toast('위시리스트를 수정했어요');
+      } else {
+        var cur = wishCustomList().slice();
+        cur.push({ id: newId('w'), name: name, zh: zh, price: price, note: note, target: target, createdAt: Date.now() });
+        writePrepFields({ customWishlist: cur });
+        wishFilter = 'all';
+        toast('위시리스트에 추가했어요');
+      }
+      closeModal();
+    });
+  }
+  function deleteWishItem(id) {
+    var it = null;
+    wishItems().forEach(function (x) { if (x.id === id) it = x; });
+    if (!it) return;
+    if (!prep.ready || !prep.user) { toast('로그인 후 공동 저장됩니다'); return; }
+    if (!window.confirm('“' + it.name + '” 항목을 위시리스트에서 삭제할까요?')) return;
+    var del = (Array.isArray(prep.data.deletedWishlistIds) ? prep.data.deletedWishlistIds : []).slice();
+    if (del.indexOf(id) === -1) del.push(id);
+    var fields = { deletedWishlistIds: del };
+    if (it.custom) fields.customWishlist = wishCustomList().filter(function (w) { return w.id !== id; });
+    writePrepFields(fields);
+    toast('위시리스트에서 삭제했어요');
+  }
+  function restoreDefaultWish() {
+    if (!prep.ready || !prep.user) { toast('로그인 후 공동 저장됩니다'); return; }
+    var defIds = BUY_LIST.map(function (r) { return r[0]; });
+    var del = (Array.isArray(prep.data.deletedWishlistIds) ? prep.data.deletedWishlistIds : []).filter(function (idd) { return defIds.indexOf(idd) === -1; });
+    writePrepFields({ deletedWishlistIds: del });
+    toast('삭제한 기본 항목을 되돌렸어요');
+  }
   function renderPrep() {
     var pairs=PREP_LIST.reduce(function(n,r){return n+(prep.data['h_'+r[0]]===true?1:0)+(prep.data['e_'+r[0]]===true?1:0);},0);
-    var bought=BUY_LIST.filter(function(r){return prep.data['buy_'+r[0]]===true;}).length;
     function cb(key,label){return '<input type="checkbox" data-act="dp-check" data-key="'+esc(key)+'" aria-label="'+esc(label)+'"'+(prep.data[key]===true?' checked':'')+(!prep.ready?' disabled':'')+'>';}
     els.views.prep.innerHTML='<section class="card dp-section"><h2>여행 준비</h2><p id="dp-status" class="dp-muted">'+esc(prep.status)+'</p><div class="dp-progress"><span style="width:'+Math.round(pairs/(PREP_LIST.length*2)*100)+'%"></span></div><p class="dp-muted">현서 · 은서 '+pairs+' / '+(PREP_LIST.length*2)+' 완료</p><div class="dp-check-grid"><b>준비물</b><b>현서</b><b>은서</b>'+PREP_LIST.map(function(r){return '<span>'+esc(r[1])+'</span>'+cb('h_'+r[0],'현서 '+r[1])+cb('e_'+r[0],'은서 '+r[1]);}).join('')+'</div></section>'+
-      '<section class="card dp-section"><h2>장보기 위시리스트 <small>'+bought+'/'+BUY_LIST.length+'</small></h2><p class="dp-muted">노션에 기록한 후보만 정리했어. 가격은 메모 기준이라 현장 확인!</p>'+BUY_LIST.map(function(r){return '<div class="dp-buy">'+cb('buy_'+r[0],r[1]+' 구매')+'<div><b>'+esc(r[1])+'</b><small>'+esc(r[2])+(r[3]?' · '+esc(r[3]):'')+'</small></div><button type="button" data-act="dp-copy" data-text="'+esc(r[2])+'">복사</button></div>';}).join('')+'</section>'+
+      wishlistHtml()+
       '<section class="card dp-section"><h2>플랜 B · 당일 확인</h2><div class="dp-tip"><b>1/12 · 늦은 배달</b><p>원기운교는 영업 중인 지점을 먼저 확인하고, 품절/마감이면 다른 지점 또는 근처 식당으로.</p></div><div class="dp-tip"><b>1/13 · 바람·날씨</b><p>야외 전망대나 성해광장 대신 실내 쇼핑·서점·미술관. 레이저쇼는 운영 여부 확인 후 이동.</p></div><div class="dp-tip"><b>1/14 · 출국</b><p>마지막 카페·쇼핑은 공항 이동과 수속 시간을 우선해서 조절.</p></div><div class="dp-tip"><b>예약·영업시간</b><p>七喵美甲, 尚鼎美学(金地中心店), 鸥迪足道(东港华乐店): 지점·예약 가능 여부를 방문 전에 확인.</p></div></section>';
   }
   function prepStatus(s){prep.status=s;var e=document.getElementById('dp-status');if(e)e.textContent=s;}
@@ -1761,11 +1919,17 @@
       prepRedraw();
     },function(){if(prep.user===user){prep.ready=false;prepStatus('준비 목록 연결 실패 · 새로고침해 주세요');prepRedraw();}});
   }
+  function pushPrepFields(fields){
+    var user=prep.user;prep.pending++;prepStatus('변경 내용 공유 중…');
+    fb.setDoc(prep.ref,fields,{merge:true}).then(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);if(!prep.pending)prepStatus('● 준비 목록 실시간 연동 중');}).catch(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);prepStatus('⚠ 저장 실패 · 다시 시도해 주세요');prepRedraw();toast('공유 저장 실패. 다시 시도해 주세요.');});
+  }
   function writePrep(key,val){
     if(!prep.ready||!prep.user){toast('인터넷 연결을 확인해 주세요');return;}
-    var user=prep.user;prep.pending++;prepStatus('변경 내용 공유 중…');
-    var fields={};fields[key]=val;
-    fb.setDoc(prep.ref,fields,{merge:true}).then(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);if(!prep.pending)prepStatus('● 준비 목록 실시간 연동 중');}).catch(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);prepStatus('⚠ 저장 실패 · 다시 시도해 주세요');prepRedraw();toast('공유 저장 실패. 다시 시도해 주세요.');});
+    var fields={};fields[key]=val;pushPrepFields(fields);
+  }
+  function writePrepFields(fields){
+    if(!prep.ready||!prep.user){toast('로그인 후 공동 저장됩니다');return;}
+    pushPrepFields(fields);
   }
   function initPrepUI(){
     var view=document.createElement('section');view.id='view-prep';view.className=els.views.places.className.replace(/\bactive\b/g,'').trim();view.setAttribute('aria-hidden','true');
