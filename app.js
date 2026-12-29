@@ -277,6 +277,7 @@
     if (ui.tab === 'places') renderPlaces();
     else if (ui.tab === 'route') renderRoute();
     else if (ui.tab === 'shops') renderShops();
+    else if (ui.tab === 'prep') renderPrep();
     else renderShare();
   }
 
@@ -343,7 +344,8 @@
         '<span class="area-pill">' + esc(p.area || '구역 미정') + '</span>' +
         '<div class="meta-selects">' + slotSelect(p) + dateSelect(p) + '</div>' +
       '</div>' +
-      noteHtml +
+      photoHtml(p,false) + noteHtml + orderHtml(p) +
+      (p.rh>=4&&p.re>=4?'<span class="dp-consensus">♥ 둘 다 ★4+</span>':p.rh&&p.re&&Math.abs(p.rh-p.re)>=3?'<span class="dp-consensus">별점 차이 있음 · 이야기해 보기</span>':'') +
       '<div class="vote-box">' +
         starRow(p, 'h', '현서', 'rate') +
         starRow(p, 'e', '은서', 'rate') +
@@ -561,7 +563,7 @@
       '<div class="mini-main">' +
         '<div class="mini-title">' + esc(p.name) + ' ' + badgeHtml(p) + '</div>' +
         '<div class="mini-sub">' + slotBadge(p.slot) + ' ' + CAT_LABEL[p.cat] + ' · ' + esc(p.area || '구역 미정') + (p.time ? ' · ' + esc(p.time) : '') + '</div>' +
-        '<div class="mini-meta">현서 ★' + (p.rh || '-') + ' · 은서 ★' + (p.re || '-') + ' · <span class="st">' + (a ? '평균 ★' + a.toFixed(1) : '별점 전') + '</span></div>' +
+        '<div class="mini-meta">현서 ★' + (p.rh || '-') + ' · 은서 ★' + (p.re || '-') + ' · <span class="st">' + (a ? '평균 ★' + a.toFixed(1) : '별점 전') + '</span></div>' + photoHtml(p,true) +
       '</div>' +
       '<a class="mini-go" href="' + amapUrl(p.zh || p.name) + '" target="_blank" rel="noopener" aria-label="' + esc(p.name) + ' 고덕지도 길찾기">↗</a>' +
     '</div>';
@@ -608,7 +610,7 @@
     if (shown.length) {
       var rows = [];
       shown.forEach(function (p, i) {
-        if (i > 0) rows.push('<li class="route-connector" aria-hidden="true"><span></span></li>');
+        if (i > 0) { rows.push('<li class="route-connector" aria-hidden="true"><span></span></li>'); rows.push(gapHtml(shown[i-1],p)); }
         rows.push(
           '<li class="route-item' + (p.id === ui.selectedId ? ' is-selected' : '') + '" data-id="' + p.id + '">' +
             '<div class="ri-time">' + (p.time ? esc(p.time) : '—') + '</div>' +
@@ -1341,6 +1343,10 @@
     var id = el.getAttribute('data-id');
 
     switch (act) {
+      case 'dp-copy':
+        copyText(el.getAttribute('data-text')||'').then(function(ok){toast(ok?'중국어 복사했어요':'복사하지 못했어요');});break;
+      case 'dp-edit-photo':
+        var photoPlace=findPlace(id);if(photoPlace)editPhoto(photoPlace);break;
       case 'set-cat':
         ui.cat = el.getAttribute('data-val'); renderPlaces(); break;
       case 'toggle-must':
@@ -1418,7 +1424,9 @@
     var act = el.getAttribute('data-act');
     if (!act) return;
     var id = el.getAttribute('data-id');
-    if (act === 'date') {
+    if (act === 'dp-check') {
+      writePrep(el.getAttribute('data-key'),el.checked);
+    } else if (act === 'date') {
       setPlaceDate(id, el.value);
     } else if (act === 'slot') {
       var p = findPlace(id);
@@ -1541,7 +1549,7 @@
     gate.querySelector('[data-cloud-refresh]').addEventListener('click',function(){location.reload();});
     bar.querySelector('[data-cloud-retry]').addEventListener('click',flushCloudQueue);
     bar.querySelector('[data-cloud-logout]').addEventListener('click',function(){
-      if(cloud.queue.length){toast('저장 대기 중인 변경이 있어요. 먼저 저장해 주세요.');return;}
+      if(cloud.queue.length||prep.pending){toast('저장 대기 중인 변경이 있어요. 먼저 저장해 주세요.');return;}
       fb.signOut(fb.auth);
     });
     window.addEventListener('online',function(){if(cloud.ready)flushCloudQueue();});
@@ -1593,6 +1601,7 @@
   }
   async function connectCloudUser(user) {
     if(cloud.unsubscribe){cloud.unsubscribe();cloud.unsubscribe=null;}
+    disconnectPrep();
     cloud.ready=false;cloud.user=user;cloud.base=null;
     if(!user){showCloudStatus('로그인 필요');showCloudGate('현서와 은서가 같은 일정과 별점을 함께 사용할 수 있어요. 허용된 Google 계정으로 로그인해 주세요.',true);return;}
     showCloudGate('공유 일정 불러오는 중…',false);
@@ -1610,6 +1619,7 @@
       state=first;cloud.base=clone(state);cloud.ready=true;
       Storage.adapter.save(state);
       hideCloudGate();render();
+      connectPrep(user);
       showCloudStatus('● 실시간 공유 중 · ' + (user.displayName || 'Google 계정'));
       cloud.unsubscribe=fb.onSnapshot(fb.ref,{includeMetadataChanges:true},function(snap){
         if(!snap.exists() || snap.metadata.hasPendingWrites) return;
@@ -1646,6 +1656,135 @@
     }
   }
 
+  // Trip guide and shared preparation: kept separate from the existing trip/rating document.
+  var prep = { data:{}, unsubscribe:null, ready:false, pending:0, status:'공유 준비 중…', user:null };
+  var PHOTO_GUIDE = [
+    {match:/항동오거리|항동5|항동오가|港东五街/i, tip:'도로 끝 바다와 선박을 한 프레임에. 보도에서만 촬영하고 차량 통행에 주의!', query:'大连 港东五街 长江路 海边 大船'},
+    {match:/동방수성|东方水城/i,tip:'운하 다리와 유럽풍 건물. 낮에 물빛을 살려 찍기.',query:'大连 东方水城 运河'},
+    {match:/동관지에|동관가|东关街/i,tip:'벽돌 골목, 레트로 상점 간판, 따뜻한 색감의 스냅.',query:'大连 东关街 历史街区'},
+    {match:/700cc/i,tip:'매장 외관과 컵을 함께 찍기. 지점 확인 후 방문.',query:'大连 700cc 奶茶'},
+    {match:/연화산|莲花山/i,tip:'높은 곳에서 바다와 성해만대교를 함께 담기. 겨울 바람·계단 주의.',query:'大连 莲花山观景台 星海湾大桥'},
+    {match:/성해광장|싱하이광장|星海广场/i,tip:'광장과 바다의 넓은 구도. 야간 조명은 당일 운영 여부 확인.',query:'大连 星海广场 夜景',img:'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Xinghai_square_middle.JPG/330px-Xinghai_square_middle.JPG',source:'https://commons.wikimedia.org/wiki/File:Xinghai_square_middle.JPG',credit:'JesseW900 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
+    {match:/중산광장|中山广场/i,tip:'원형 광장과 근대 건축물의 외관. 차량 통행에 주의.',query:'大连 中山广场 建筑',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/Zhongshan_Square%2C_Dalian.jpg/330px-Zhongshan_Square%2C_Dalian.jpg',source:'https://commons.wikimedia.org/wiki/File:Zhongshan_Square,_Dalian.jpg',credit:'MR+G · CC BY 2.0',lic:'https://creativecommons.org/licenses/by/2.0/'},
+    {match:/캐슬호텔|캐슬 호텔|一方城堡|Castle Hotel/i,tip:'호텔 외관과 테라스; 투숙객 외 출입 가능 여부를 문의하기.',query:'大连 一方城堡 豪华精选酒店',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg/330px-2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg',source:'https://commons.wikimedia.org/wiki/File:2025年大连一方城堡豪华精选酒店.jpg',credit:'名字长的让人受不了 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
+    {match:/청운가|青云|남산루|南山路|보위항|保卫巷|분투항|奋斗巷/i,tip:'조용한 골목, 오래된 건물과 카페 외관. 주민 동선 및 사생활 존중.',query:''},
+    {match:/미술관|美术馆/i,tip:'전시·건축 실내 스팟. 운영 및 사진 촬영 규정 확인.',query:'大连 美术馆'},
+    {match:/서점|盛文北方新生活/i,tip:'실내 서가와 인테리어. 영업시간 확인.',query:'大连 盛文北方新生活'},
+    {match:/MOOJAR|마호|魔壶/i,tip:'大连 글자가 있는 벽 앞에서 스냅.',query:'大连 魔壶咖啡店 MOOJAR'},
+    {match:/트램|전차|201路/i,tip:'201번 전차 외관과 거리 풍경. 승차와 안전이 먼저!',query:'大连 201路 有轨电车'}
+  ];
+  var ORDER_GUIDE = [
+    {match:/원기운교|袁记云饺/i, rows:[['새우·게알 완탕','鲜虾蟹籽云吞'],['소 10개 / 대 15개','小份10个 / 大份15个'],['비빔 소스','网红混酱干拌'],['면 1개 추가','加1份面'],['소스 넉넉히, 땅콩소스 많이','多酱拌，花生酱多一点']],note:'노션 메모: 20~25元 예상. 22시 배달은 영업 중인 지점 다시 확인.'},
+    {match:/만스시|鳗寿司/i,rows:[['성게 + 단새우 (메뉴판 확인)','海胆 + 甜虾'],['장어 + 성게 (메뉴판 확인)','鳗鱼 + 海胆']],note:'노션 메모: 각각 85元 / 84元. 인민로점 영업시간·메뉴 재확인.'},
+    {match:/시딩|喜鼎/i,rows:[['성게만두','海胆水饺'],['새우 누룽지죽 (메뉴판 확인)','虾仁锅巴粥']],note:'가격·정확한 메뉴 표기는 현장에서 확인.'},
+    {match:/타라오지|挞老记/i,rows:[['에그타르트','蛋挞']],note:'구매 가능 시간 확인.'},
+    {match:/모어요거트|모어 요거트|茉酸奶/i,rows:[['양쯔깐루','杨枝甘露']],note:'메뉴명·영업시간 확인.'},
+    {match:/차지|CHAGEE|霸王茶姬/i,rows:[['청청나산','青青糯山'],['백아절현 티백','伯牙绝弦 原叶袋泡茶']],note:'제품과 지점별 재고 확인.'}
+  ];
+  var PREP_LIST = [
+    ['passport','여권 유효기간 및 입국 요건 확인'],
+    ['alipay','알리페이 카드·결제 준비'],
+    ['didi','DiDi 호출·결제 방법 확인'],
+    ['amap','고덕지도 설치 및 장소 저장'],
+    ['roam','로밍/eSIM 및 인터넷 준비'],
+    ['flight','항공권·탑승 안내 오프라인 저장'],
+    ['hotel','숙소 주소·예약확인서 오프라인 저장'],
+    ['beauty','네일·헤드스파 지점과 예약 확인'],
+    ['clothes','겨울 외투·목도리·장갑·편한 신발'],
+    ['adapter','충전기·보조배터리·변환 어댑터 확인']
+  ];
+  var BUY_LIST = [
+    ['chagee','차지 백아절현 티백','霸王茶姬 伯牙绝弦 原叶袋泡茶','43~53元'],
+    ['mixue','미쉐 황살구 자스민 과일차','蜜雪冰城 黄杏茉莉果汁茶','14.9~17.6元'],
+    ['luckin1','루이싱 오렌지C 커피액','瑞幸 橙C美式 咖啡液',''],
+    ['luckin2','루이싱 코코넛 커피액','瑞幸 冷萃咖啡液 生椰风味 25ml*9袋',''],
+    ['chips','레이즈 미니 감자 과자','乐事迷你薯粒 海盐焦糖味',''],
+    ['octopus','팔각구이 과자','辈儿香八爪烧 酱爆肉味',''],
+    ['chocolate','도브 초콜릿','德芙巧克力',''],
+    ['sweet','군고구마','中栗烤红瑶蜜薯',''],
+    ['noodle','게알 비빔면','白象 蟹黄拌面',''],
+    ['hotpot','훠궈 당면','食族人 火锅粉',''],
+    ['tomato','토마토 달걀면','茄皇 鸡蛋面','']
+  ];
+  function safePhotoUrl(raw) {
+    try{var u=new URL(String(raw||''));return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=1500?u.href:'';}catch(e){return '';}
+  }
+  function prepPhotoKey(p){return 'photo_'+p.id;}
+  function photoGuide(p) {
+    var t=p.name+' '+p.zh;
+    return PHOTO_GUIDE.find(function(g){return g.match.test(t);}) || null;
+  }
+  function imageSearch(p,g) {
+    return 'https://image.baidu.com/search/index?tn=baiduimage&word='+encodeURIComponent(g&&g.query||'大连 '+(p.zh||p.name));
+  }
+  function photoHtml(p,compact) {
+    var g=photoGuide(p), custom=safePhotoUrl(prep.data[prepPhotoKey(p)]), src=custom||(g&&g.img);
+    if(!g&&!custom&&p.cat!=='sight') return '';
+    var query=imageSearch(p,g);
+    var pic=src?'<a class="dp-photo-thumb" href="'+esc(custom||g.source)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'" alt="'+esc(p.name)+' 참고 사진"><span class="dp-photo-fallback" hidden>사진 불러오기 실패</span></a>':'';
+    return '<div class="dp-photo'+(compact?' dp-compact':'')+'">'+pic+'<div class="dp-photo-copy"><strong>📷 사진 스팟</strong><p>'+esc(g?g.tip:'현장 사진 레퍼런스를 모아보세요.')+'</p><div class="dp-links"><a href="'+esc(query)+'" target="_blank" rel="noopener noreferrer">사진 레퍼런스 ↗</a><button type="button" data-act="dp-edit-photo" data-id="'+esc(p.id)+'">사진 링크 '+(custom?'수정':'추가')+'</button></div>'+
+      (!custom&&g&&g.img?'<div class="dp-credit"><a target="_blank" rel="noopener noreferrer" href="'+esc(g.source)+'">'+esc(g.credit)+'</a> · <a href="'+esc(g.lic)+'" target="_blank" rel="noopener noreferrer">라이선스</a></div>':'')+'</div></div>';
+  }
+  function orderHtml(p) {
+    var o=ORDER_GUIDE.find(function(g){return g.match.test(p.name+' '+p.zh);});
+    if(!o)return '';
+    return '<details class="dp-order"><summary>🥢 중국어 주문 메뉴</summary>'+o.rows.map(function(r){return '<div class="dp-order-line"><div><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></div><button type="button" data-act="dp-copy" data-text="'+esc(r[1])+'">복사</button></div>';}).join('')+'<p class="dp-muted">'+esc(o.note)+'</p></details>';
+  }
+  function editPhoto(p) {
+    if(!prep.ready){toast('준비 데이터가 연결된 후 수정할 수 있어요');return;}
+    openModal('<div class="modal-head"><h2>사진 링크</h2><button type="button" class="modal-close" data-act="modal-close">✕</button></div><form class="modal-body" id="dpPhotoForm"><div class="field"><label>'+esc(p.name)+'의 공개 이미지 주소 (HTTPS)</label><input type="url" name="url" placeholder="https://..." value="'+esc(prep.data[prepPhotoKey(p)]||'')+'" maxlength="1500"><span class="hint">공개 이미지 파일 주소를 넣어주세요. 개인 사진·비공개 링크는 넣지 마세요. 비우면 기본 사진으로 돌아갑니다.</span></div><div class="modal-foot"><button type="button" class="btn" data-act="modal-close">취소</button><button type="submit" class="btn btn-primary">저장</button></div></form>');
+    document.getElementById('dpPhotoForm').addEventListener('submit',function(e){
+      e.preventDefault();var raw=String(new FormData(e.target).get('url')||'').trim(), url=safePhotoUrl(raw);
+      if(raw&&!url){toast('https:// 이미지 주소를 확인해 주세요');return;}
+      writePrep(prepPhotoKey(p),url);closeModal();
+    });
+  }
+  function renderPrep() {
+    var pairs=PREP_LIST.reduce(function(n,r){return n+(prep.data['h_'+r[0]]===true?1:0)+(prep.data['e_'+r[0]]===true?1:0);},0);
+    var bought=BUY_LIST.filter(function(r){return prep.data['buy_'+r[0]]===true;}).length;
+    function cb(key,label){return '<input type="checkbox" data-act="dp-check" data-key="'+esc(key)+'" aria-label="'+esc(label)+'"'+(prep.data[key]===true?' checked':'')+(!prep.ready?' disabled':'')+'>';}
+    els.views.prep.innerHTML='<section class="card dp-section"><h2>여행 준비</h2><p id="dp-status" class="dp-muted">'+esc(prep.status)+'</p><div class="dp-progress"><span style="width:'+Math.round(pairs/(PREP_LIST.length*2)*100)+'%"></span></div><p class="dp-muted">현서 · 은서 '+pairs+' / '+(PREP_LIST.length*2)+' 완료</p><div class="dp-check-grid"><b>준비물</b><b>현서</b><b>은서</b>'+PREP_LIST.map(function(r){return '<span>'+esc(r[1])+'</span>'+cb('h_'+r[0],'현서 '+r[1])+cb('e_'+r[0],'은서 '+r[1]);}).join('')+'</div></section>'+
+      '<section class="card dp-section"><h2>장보기 위시리스트 <small>'+bought+'/'+BUY_LIST.length+'</small></h2><p class="dp-muted">노션에 기록한 후보만 정리했어. 가격은 메모 기준이라 현장 확인!</p>'+BUY_LIST.map(function(r){return '<div class="dp-buy">'+cb('buy_'+r[0],r[1]+' 구매')+'<div><b>'+esc(r[1])+'</b><small>'+esc(r[2])+(r[3]?' · '+esc(r[3]):'')+'</small></div><button type="button" data-act="dp-copy" data-text="'+esc(r[2])+'">복사</button></div>';}).join('')+'</section>'+
+      '<section class="card dp-section"><h2>플랜 B · 당일 확인</h2><div class="dp-tip"><b>1/12 · 늦은 배달</b><p>원기운교는 영업 중인 지점을 먼저 확인하고, 품절/마감이면 다른 지점 또는 근처 식당으로.</p></div><div class="dp-tip"><b>1/13 · 바람·날씨</b><p>야외 전망대나 성해광장 대신 실내 쇼핑·서점·미술관. 레이저쇼는 운영 여부 확인 후 이동.</p></div><div class="dp-tip"><b>1/14 · 출국</b><p>마지막 카페·쇼핑은 공항 이동과 수속 시간을 우선해서 조절.</p></div><div class="dp-tip"><b>예약·영업시간</b><p>七喵美甲, 尚鼎美学(金地中心店), 鸥迪足道(东港华乐店): 지점·예약 가능 여부를 방문 전에 확인.</p></div></section>';
+  }
+  function prepStatus(s){prep.status=s;var e=document.getElementById('dp-status');if(e)e.textContent=s;}
+  function prepRedraw(){if(ui.tab==='prep')renderPrep();else if(ui.tab==='places')renderPlaces();else if(ui.tab==='route'){var mc=document.getElementById('miniCard');if(mc)mc.innerHTML=miniCardHtml();}}
+  function disconnectPrep(){if(prep.unsubscribe)prep.unsubscribe();prep.unsubscribe=null;prep.ready=false;prep.user=null;prep.data={};prep.pending=0;prepStatus('공유 준비 중…');}
+  function connectPrep(user) {
+    disconnectPrep();prep.user=user;
+    prep.ref=fb.doc(fb.db,'trips','dalian-2027','prep','checklist');
+    prep.unsubscribe=fb.onSnapshot(prep.ref,{includeMetadataChanges:true},function(snap){
+      if(prep.user!==user)return;
+      prep.data=snap.exists()?snap.data():{};
+      prep.ready=!snap.metadata.fromCache||prep.ready;
+      prepStatus(snap.metadata.hasPendingWrites?'변경 내용 공유 중…':snap.metadata.fromCache?'인터넷 연결 확인 중':'● 준비 목록 실시간 연동 중');
+      prepRedraw();
+    },function(){if(prep.user===user){prep.ready=false;prepStatus('준비 목록 연결 실패 · 새로고침해 주세요');prepRedraw();}});
+  }
+  function writePrep(key,val){
+    if(!prep.ready||!prep.user){toast('인터넷 연결을 확인해 주세요');return;}
+    var user=prep.user;prep.pending++;prepStatus('변경 내용 공유 중…');
+    var fields={};fields[key]=val;
+    fb.setDoc(prep.ref,fields,{merge:true}).then(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);if(!prep.pending)prepStatus('● 준비 목록 실시간 연동 중');}).catch(function(){if(prep.user!==user)return;prep.pending=Math.max(0,prep.pending-1);prepStatus('⚠ 저장 실패 · 다시 시도해 주세요');prepRedraw();toast('공유 저장 실패. 다시 시도해 주세요.');});
+  }
+  function initPrepUI(){
+    var view=document.createElement('section');view.id='view-prep';view.className=els.views.places.className.replace(/\bactive\b/g,'').trim();view.setAttribute('aria-hidden','true');
+    els.views.share.parentNode.insertBefore(view,els.views.share);els.views.prep=view;
+    var tab=document.createElement('button');tab.type='button';tab.className='tab';tab.setAttribute('data-tab','prep');tab.textContent='준비';
+    var share=els.tabs.querySelector('[data-tab="share"]');els.tabs.insertBefore(tab,share||null);
+    var style=document.createElement('style');style.textContent='#tabs{grid-template-columns:repeat(5,minmax(0,1fr))!important}#tabs .tab{min-width:0;padding-left:5px;padding-right:5px}.dp-photo{display:flex;align-items:flex-start;gap:11px;background:#f9f7fb;border:1px solid #e8e1ef;border-radius:13px;padding:10px;margin:9px 0}.dp-photo-thumb{display:block;flex:0 0 104px;max-width:34%;font-size:11px;color:#6d5e77;overflow:hidden;border-radius:9px}.dp-photo img{display:block;width:100%;height:95px;object-fit:cover}.dp-photo-copy{flex:1;min-width:0;font-size:12px;line-height:1.45}.dp-photo-copy p{margin:4px 0;color:#5f5569}.dp-links{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.dp-links a,.dp-links button,.dp-order button,.dp-buy button{font:inherit;font-weight:650;color:#7654a3;background:#fff;border:1px solid #e0d7ec;border-radius:8px;padding:5px 7px;cursor:pointer;text-decoration:none}.dp-credit{font-size:10px;margin-top:5px;overflow-wrap:anywhere}.dp-credit a{color:#777}.dp-compact{margin:8px 0 0;padding:7px}.dp-compact .dp-photo-thumb{flex-basis:72px}.dp-compact img{height:72px}.dp-order{margin:9px 0;padding:9px 10px;border-radius:12px;border:1px solid #e5dce8;background:#fff}.dp-order summary{font-weight:700;cursor:pointer;font-size:13px}.dp-order-line,.dp-buy{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee8ef;font-size:13px}.dp-order-line small,.dp-buy small{display:block;margin-top:4px;overflow-wrap:anywhere;color:#6a5b70}.dp-order-line div,.dp-buy div{flex:1;min-width:0}.dp-muted{font-size:12px;color:#766c7b;line-height:1.5}.dp-section{margin:12px 0;padding:16px}.dp-section h2{font-size:18px;margin:0 0 10px}.dp-section h2 small{font-size:13px;color:#786a85}.dp-progress{height:8px;background:#f0e8f4;border-radius:20px;overflow:hidden}.dp-progress span{display:block;height:100%;background:#a28ac3;border-radius:20px}.dp-check-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px;gap:10px;align-items:center;font-size:13px}.dp-check-grid b:not(:first-child){text-align:center;font-size:12px}.dp-check-grid input{justify-self:center}.dp-section input[type=checkbox]{width:20px;height:20px;accent-color:#9574bc}.dp-tip{padding:10px 0;border-bottom:1px solid #eee8ef;font-size:13px;line-height:1.5}.dp-tip p{margin:3px 0;color:#65596c}.dp-gap{font-size:11px;color:#746682;margin:4px 0;text-align:center}.dp-consensus{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:700;color:#9165bd}';document.head.appendChild(style);
+    document.addEventListener('error',function(e){if(e.target&&e.target.matches&&e.target.matches('.dp-photo img')){e.target.hidden=true;var f=e.target.nextElementSibling;if(f)f.hidden=false;}},true);
+  }
+  function gapHtml(a,b){
+    var pieces=[];
+    if(hasCoord(a)&&hasCoord(b))pieces.push('지도 좌표 기준 직선 약 '+haversine(a.lat,a.lng,b.lat,b.lng).toFixed(1)+'km');
+    function minutes(x){var m=String(x||'').trim().match(/^(\d{1,2}):(\d{2})$/);return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:null;}
+    var x=minutes(a.time),y=minutes(b.time);
+    if(x!==null&&y!==null)pieces.push(y>x?'일정 간격 '+(y-x)+'분':'⚠ 일정 시간/순서 확인');
+    return pieces.length?'<li class="dp-gap">'+esc(pieces.join(' · '))+' · 실제 소요시간 별도 확인</li>':'';
+  }
+
+
   function boot() {
     // 헤더 = 확정 항공·숙소 픽스 요약 (읽기 전용)
     document.getElementById('heroFlightOut').textContent = DATA.info.flightOut;
@@ -1656,6 +1795,7 @@
     els.views.route.innerHTML = ROUTE_SKELETON;
 
     loadAll();
+    initPrepUI();
 
     // 주소에 ?tab=route|shops|share|places 가 있으면 그 탭으로 시작 (모바일 미리보기 등)
     try {
