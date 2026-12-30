@@ -173,6 +173,7 @@ main { max-width: 960px; margin: 0 auto; padding: 14px 14px 120px; }
   background: transparent; font-size: 14.5px; font-weight: 600; color: var(--ink);
 }
 .search-input::placeholder { color: #b39aa7; font-weight: 600; }
+.search-box .search-input:focus-visible { outline: none; }
 .search-clear {
   flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%;
   background: #f8e9ef; color: #8a6a7b; font-size: 17px; font-weight: 800; line-height: 1;
