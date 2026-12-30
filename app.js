@@ -10,6 +10,7 @@
   var DATA = window.SEED_DATA;
   var STORAGE_KEY = 'dalian-trip-state-v1';
   var PREFS_KEY = 'dalian-trip-prefs-v1';
+  var SEED_MERGE_VER = (DATA.seedMerge && DATA.seedMerge.version) || 2;
 
   var CAT_LABEL = {};
   DATA.categories.forEach(function (c) { CAT_LABEL[c.id] = c.label; });
@@ -123,8 +124,61 @@
     return {
       places: DATA.places.map(function (x) { return normPlace(x); }),
       shops: DATA.shops.map(function (x) { return normShop(x); }),
+      deletedPlaceIds: [],
+      deletedShopIds: [],
+      seedMergeVer: SEED_MERGE_VER,
       updatedAt: null
     };
+  }
+
+  // ─────────────────────────────────────────────
+  // 새 기본 항목 안전 자동 병합 (버전당 1회 · 별점·날짜·슬롯·삭제는 절대 건드리지 않음)
+  // ─────────────────────────────────────────────
+  function findInList(list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function hasDeletedId(list, id) { return Array.isArray(list) && list.indexOf(id) >= 0; }
+  function applySeedMerge(st) {
+    if (!st || (st.seedMergeVer || 0) >= SEED_MERGE_VER) return false;
+    var cfg = DATA.seedMerge || {};
+    if (!Array.isArray(st.deletedPlaceIds)) st.deletedPlaceIds = [];
+    if (!Array.isArray(st.deletedShopIds)) st.deletedShopIds = [];
+    // ① 새로 추가된 기본 항목: 현재 상태에 id가 없고, 삭제한 기록에도 없을 때만 자동 추가
+    (cfg.newPlaceIds || []).forEach(function (id) {
+      var seed = findInList(DATA.places, id);
+      if (seed && !findInList(st.places, id) && !hasDeletedId(st.deletedPlaceIds, id)) st.places.push(normPlace(seed));
+    });
+    (cfg.newShopIds || []).forEach(function (id) {
+      var seed = findInList(DATA.shops, id);
+      if (seed && !findInList(st.shops, id) && !hasDeletedId(st.deletedShopIds, id)) st.shops.push(normShop(seed));
+    });
+    // ② 기존 항목: 아직 옛 문구일 때만 최소한으로 보강 (별점 rh/re·날짜·시간·순서·슬롯은 그대로)
+    var placeRule = {
+      p02: function (cur) { return (String(cur.name) + String(cur.zh) + String(cur.note)).indexOf('星冉') === -1; },
+      p15: function (cur) { return String(cur.note).indexOf('브레이크타임') === -1; }
+    };
+    (cfg.enrichPlaceIds || []).forEach(function (id) {
+      var cur = findInList(st.places, id), seed = findInList(DATA.places, id), rule = placeRule[id];
+      if (!cur || !seed || !rule || !rule(cur)) return;
+      if (seed.name) cur.name = seed.name;
+      if (seed.zh) cur.zh = seed.zh;
+      if (seed.note) cur.note = seed.note;
+    });
+    var shopRule = {
+      s07: function (cur) { return (String(cur.name) + String(cur.zh) + String(cur.note)).indexOf('星冉') === -1; }
+    };
+    (cfg.enrichShopIds || []).forEach(function (id) {
+      var cur = findInList(st.shops, id), seed = findInList(DATA.shops, id), rule = shopRule[id];
+      if (!cur || !seed || !rule || !rule(cur)) return;
+      if (seed.name) cur.name = seed.name;
+      if (seed.zh) cur.zh = seed.zh;
+      if (seed.price) cur.price = seed.price;
+      if (seed.status) cur.status = seed.status;
+      if (seed.note) cur.note = seed.note;
+    });
+    st.seedMergeVer = SEED_MERGE_VER;
+    return true;
   }
 
   // ─────────────────────────────────────────────
@@ -137,6 +191,8 @@
     cat: 'all',
     mustOnly: false,
     sort: 'default',
+    query: '',
+    shopQuery: '',
     routeDate: '1/12',
     selectedId: null,
     shareLink: '',
@@ -183,7 +239,15 @@
     } catch (e) {}
     var saved = Storage.adapter.load();
     if (saved) {
-      state = { places: saved.places.map(normPlace), shops: saved.shops.map(normShop), updatedAt: saved.updatedAt || null };
+      state = {
+        places: saved.places.map(normPlace),
+        shops: saved.shops.map(normShop),
+        deletedPlaceIds: Array.isArray(saved.deletedPlaceIds) ? saved.deletedPlaceIds.slice() : [],
+        deletedShopIds: Array.isArray(saved.deletedShopIds) ? saved.deletedShopIds.slice() : [],
+        seedMergeVer: saved.seedMergeVer || 0,
+        updatedAt: saved.updatedAt || null
+      };
+      if (applySeedMerge(state)) Storage.adapter.save(state);
     } else {
       state = defaultState();
     }
@@ -338,8 +402,12 @@
         '<div class="badges">' + badgeHtml(p) + '<span class="tag tag-cat" data-cat="' + p.cat + '">' + CAT_LABEL[p.cat] + '</span></div>' +
         '<button type="button" class="icon-btn" data-act="edit-place" data-id="' + p.id + '" aria-label="' + esc(p.name) + ' 수정">수정</button>' +
       '</div>' +
-      '<h3 class="place-name">' + esc(p.name) + '</h3>' +
-      zhButton(p) +
+      '<div class="pc-top">' + photoSlotHtml(p) +
+        '<div class="pc-main">' +
+          '<h3 class="place-name">' + esc(p.name) + '</h3>' +
+          zhButton(p) +
+        '</div>' +
+      '</div>' +
       '<div class="meta-row">' +
         '<span class="area-pill">' + esc(p.area || '구역 미정') + '</span>' +
         '<div class="meta-selects">' + slotSelect(p) + dateSelect(p) + '</div>' +
@@ -357,22 +425,33 @@
     '</article>';
   }
 
-  function renderPlaces() {
-    var counts = { all: state.places.length };
-    DATA.categories.forEach(function (c) { counts[c.id] = 0; });
-    var mustCount = 0;
-    state.places.forEach(function (p) {
-      counts[p.cat] = (counts[p.cat] || 0) + 1;
-      if (isMust(p)) mustCount += 1;
-    });
-
-    var catChips = catChip('all', '전체', counts.all) +
-      DATA.categories.map(function (c) { return catChip(c.id, c.label, counts[c.id] || 0); }).join('') +
-      '<button type="button" class="chip chip-must' + (ui.mustOnly ? ' active' : '') + '" data-act="toggle-must" aria-pressed="' + (ui.mustOnly ? 'true' : 'false') + '">★4+ 필수만 보기<span class="n">' + mustCount + '</span></button>';
-
+  function normQuery(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function matchQuery(hay, q) {
+    if (!q) return true;
+    var tokens = q.split(' ');
+    for (var i = 0; i < tokens.length; i++) if (tokens[i] && hay.indexOf(tokens[i]) === -1) return false;
+    return true;
+  }
+  function placeHay(p) {
+    return normQuery([p.name, p.zh, p.area, p.note, CAT_LABEL[p.cat] || '', SLOT_LABEL[p.slot] || '', DATE_LABEL[p.date] || '', p.time].join(' '));
+  }
+  function shopHay(s) {
+    return normQuery([s.name, s.zh, s.area, s.price, s.note, s.status, s.channel, s.contact].join(' '));
+  }
+  function searchBoxHtml(id, value, placeholder, clearAct) {
+    var has = !!String(value || '').trim();
+    return '<div class="search-box" role="search">' +
+      '<span class="search-ico" aria-hidden="true">🔎</span>' +
+      '<input id="' + id + '" class="search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(placeholder) + '" value="' + esc(value || '') + '" aria-label="' + esc(placeholder) + '">' +
+      '<button type="button" class="search-clear" id="' + id + 'Clear" data-act="' + clearAct + '" aria-label="검색어 지우기"' + (has ? '' : ' hidden') + '>×</button>' +
+    '</div>';
+  }
+  function placesFiltered() {
+    var q = normQuery(ui.query);
     var list = state.places.filter(function (p) {
       if (ui.cat !== 'all' && p.cat !== ui.cat) return false;
       if (ui.mustOnly && !isMust(p)) return false;
+      if (!matchQuery(placeHay(p), q)) return false;
       return true;
     });
     if (ui.sort === 'rating') {
@@ -388,10 +467,52 @@
         return (DATE_RANK[a.date] - DATE_RANK[b.date]) || orderCmp(a, b) || a.name.localeCompare(b.name);
       });
     }
+    return list;
+  }
+  function placesListHtml(list) {
+    if (list.length) return '<div class="card-grid">' + list.map(placeCard).join('') + '</div>';
+    if (normQuery(ui.query)) {
+      return '<div class="empty">🔎 <b>‘' + esc(ui.query.trim()) + '’</b> 검색 결과가 없어요.<br>다른 검색어를 입력하거나 필터를 바꿔 보세요.<br><button type="button" class="chip clear-chip" data-act="clear-search">검색어 지우기</button></div>';
+    }
+    return '<div class="empty">조건에 맞는 장소가 없어요.<br>필터를 바꾸거나 오른쪽 아래 <b>+ 추가</b>로 새로 넣어 보세요.</div>';
+  }
+  function placeResultText(list) {
+    var mustN = list.filter(isMust).length;
+    if (normQuery(ui.query)) {
+      return '‘<b>' + esc(ui.query.trim()) + '</b>’ 검색 결과 <b>' + list.length + '</b>곳' + (list.length ? ' · ★4+ 필수 ' + mustN + '곳' : '');
+    }
+    return '지금 <b>' + list.length + '</b>곳 보는 중 · <b>★4+ 필수 ' + mustN + '</b>곳';
+  }
+  function applyPlaceSearch() {
+    var list = placesFiltered();
+    var listEl = document.getElementById('placeList');
+    if (listEl) listEl.innerHTML = placesListHtml(list);
+    var rt = document.getElementById('placeResultText');
+    if (rt) rt.innerHTML = placeResultText(list);
+    var cb = document.getElementById('placeSearchClear');
+    if (cb) cb.hidden = !normQuery(ui.query);
+  }
+  function clearPlaceSearch() {
+    ui.query = '';
+    var inp = document.getElementById('placeSearch');
+    if (inp) { inp.value = ''; try { inp.focus(); } catch (e) {} }
+    applyPlaceSearch();
+  }
 
-    var listHtml = list.length
-      ? '<div class="card-grid">' + list.map(placeCard).join('') + '</div>'
-      : '<div class="empty">조건에 맞는 장소가 없어요.<br>필터를 바꾸거나 오른쪽 아래 <b>+ 추가</b>로 새로 넣어 보세요.</div>';
+  function renderPlaces() {
+    var counts = { all: state.places.length };
+    DATA.categories.forEach(function (c) { counts[c.id] = 0; });
+    var mustCount = 0;
+    state.places.forEach(function (p) {
+      counts[p.cat] = (counts[p.cat] || 0) + 1;
+      if (isMust(p)) mustCount += 1;
+    });
+
+    var catChips = catChip('all', '전체', counts.all) +
+      DATA.categories.map(function (c) { return catChip(c.id, c.label, counts[c.id] || 0); }).join('') +
+      '<button type="button" class="chip chip-must' + (ui.mustOnly ? ' active' : '') + '" data-act="toggle-must" aria-pressed="' + (ui.mustOnly ? 'true' : 'false') + '">★4+ 필수만 보기<span class="n">' + mustCount + '</span></button>';
+
+    var list = placesFiltered();
 
     var sortSel = '<label class="sort-line"><span>정렬</span><select data-act="sort" aria-label="정렬 기준">' +
       '<option value="default"' + (ui.sort === 'default' ? ' selected' : '') + '>기본(날짜·순서)</option>' +
@@ -400,13 +521,14 @@
 
     els.views.places.innerHTML =
       '<div class="filter-block">' +
+        searchBoxHtml('placeSearch', ui.query, '장소·중국어·지역·메모 검색...', 'clear-search') +
         '<div class="chip-row" role="group" aria-label="카테고리·필수 필터">' + catChips + '</div>' +
         '<div class="result-line">' +
-          '<span class="result-text">지금 <b>' + list.length + '</b>곳 보는 중 · <b>★4+ 필수 ' + mustCount + '</b>곳</span>' +
+          '<span class="result-text" id="placeResultText">' + placeResultText(list) + '</span>' +
           sortSel +
         '</div>' +
       '</div>' +
-      listHtml +
+      '<div id="placeList">' + placesListHtml(list) + '</div>' +
       '<button type="button" class="fab" data-act="add-place" aria-label="장소 추가">+ 추가</button>';
   }
 
@@ -778,8 +900,12 @@
         '<div class="badges"><span class="status-pill" data-status="' + esc(s.status) + '">' + esc(s.status) + '</span>' + badgeHtml(s) + '</div>' +
         '<button type="button" class="icon-btn" data-act="edit-shop" data-id="' + s.id + '" aria-label="' + esc(s.name) + ' 수정">수정</button>' +
       '</div>' +
-      '<h3 class="place-name">' + esc(s.name) + '</h3>' +
-      zhButton(s) +
+      '<div class="pc-top">' + photoSlotHtml(s) +
+        '<div class="pc-main">' +
+          '<h3 class="place-name">' + esc(s.name) + '</h3>' +
+          zhButton(s) +
+        '</div>' +
+      '</div>' +
       '<dl class="shop-info">' +
         '<div><dt>위치/구역</dt><dd>' + esc(s.area || '—') + '</dd></div>' +
         '<div><dt>가격</dt><dd>' + esc(s.price || '—') + '</dd></div>' +
@@ -799,19 +925,43 @@
     '</article>';
   }
 
-  function renderShops() {
-    var list = state.shops.slice().sort(function (a, b) {
+  function shopsFiltered() {
+    var q = normQuery(ui.shopQuery);
+    var list = state.shops.filter(function (s) { return matchQuery(shopHay(s), q); });
+    list.sort(function (a, b) {
       var ra = DATA.shopStatuses.indexOf(a.status), rb = DATA.shopStatuses.indexOf(b.status);
       if (rb !== ra) return rb - ra;
       return avgRating(b) - avgRating(a);
     });
+    return list;
+  }
+  function shopsListHtml(list) {
+    if (list.length) return '<div class="card-grid shop-grid">' + list.map(shopCard).join('') + '</div>';
+    if (normQuery(ui.shopQuery)) {
+      return '<div class="empty">🔎 <b>‘' + esc(ui.shopQuery.trim()) + '’</b> 검색 결과가 없어요.<br>다른 검색어를 입력해 보세요.<br><button type="button" class="chip clear-chip" data-act="clear-shop-search">검색어 지우기</button></div>';
+    }
+    return '<div class="empty">아직 비교할 샵이 없어요.<br><b>+ 네일샵/뷰티샵 추가</b>로 시작해 보세요.</div>';
+  }
+  function applyShopSearch() {
+    var listEl = document.getElementById('shopList');
+    if (listEl) listEl.innerHTML = shopsListHtml(shopsFiltered());
+    var cb = document.getElementById('shopSearchClear');
+    if (cb) cb.hidden = !normQuery(ui.shopQuery);
+  }
+  function clearShopSearch() {
+    ui.shopQuery = '';
+    var inp = document.getElementById('shopSearch');
+    if (inp) { inp.value = ''; try { inp.focus(); } catch (e) {} }
+    applyShopSearch();
+  }
+  function renderShops() {
+    var list = shopsFiltered();
     var html = '<div class="section-intro">' +
       '<p>네일·헤드스파·발마사지 샵을 나란히 비교해요. 예약 상태·채널을 바꾸고, 별점(★)으로 같이 골라요.</p>' +
       '<button type="button" class="btn btn-primary" data-act="add-shop">+ 네일샵/뷰티샵 추가</button>' +
-    '</div>';
-    html += list.length
-      ? '<div class="card-grid shop-grid">' + list.map(shopCard).join('') + '</div>'
-      : '<div class="empty">아직 비교할 샵이 없어요.<br><b>+ 네일샵/뷰티샵 추가</b>로 시작해 보세요.</div>';
+    '</div>' +
+      searchBoxHtml('shopSearch', ui.shopQuery, '샵 이름·지역·가격·메모 검색...', 'clear-shop-search') +
+      '<div id="shopList">' + shopsListHtml(list) + '</div>';
     els.views.shops.innerHTML = html;
   }
 
@@ -876,6 +1026,7 @@
     if (!p) return;
     if (!window.confirm('“' + p.name + '” 장소를 삭제할까요?')) return;
     state.places = state.places.filter(function (x) { return x.id !== id; });
+    if (Array.isArray(state.deletedPlaceIds) && state.deletedPlaceIds.indexOf(id) === -1) state.deletedPlaceIds.push(id);
     saveState();
     render();
     toast('장소를 삭제했어요');
@@ -885,6 +1036,7 @@
     if (!s) return;
     if (!window.confirm('“' + s.name + '” 샵을 삭제할까요?')) return;
     state.shops = state.shops.filter(function (x) { return x.id !== id; });
+    if (Array.isArray(state.deletedShopIds) && state.deletedShopIds.indexOf(id) === -1) state.deletedShopIds.push(id);
     saveState();
     render();
     toast('샵을 삭제했어요');
@@ -1309,7 +1461,7 @@
     try {
       var obj = JSON.parse(raw);
       if (!obj || !Array.isArray(obj.places) || !Array.isArray(obj.shops)) throw new Error('shape');
-      state = { places: obj.places.map(normPlace), shops: obj.shops.map(normShop), updatedAt: Date.now() };
+      state = { places: obj.places.map(normPlace), shops: obj.shops.map(normShop), deletedPlaceIds: [], deletedShopIds: [], seedMergeVer: SEED_MERGE_VER, updatedAt: Date.now() };
       saveState();
       ui.jsonIn = '';
       mapState.autoFit = true;
@@ -1346,7 +1498,12 @@
       case 'dp-copy':
         copyText(el.getAttribute('data-text')||'').then(function(ok){toast(ok?'중국어 복사했어요':'복사하지 못했어요');});break;
       case 'dp-edit-photo':
-        var photoPlace=findPlace(id);if(photoPlace)editPhoto(photoPlace);break;
+      case 'open-photo':
+        if(id) openPhotoModal(id); break;
+      case 'clear-search':
+        clearPlaceSearch(); break;
+      case 'clear-shop-search':
+        clearShopSearch(); break;
       case 'wish-filter':
         var fv = el.getAttribute('data-val');
         wishFilter = (fv === '현서' || fv === '은서') ? fv : 'all';
@@ -1470,7 +1627,10 @@
   }
 
   function onDocInput(e) {
-    if (e.target && e.target.id === 'jsonIn') ui.jsonIn = e.target.value;
+    if (!e.target) return;
+    if (e.target.id === 'jsonIn') ui.jsonIn = e.target.value;
+    else if (e.target.id === 'placeSearch') { ui.query = e.target.value; applyPlaceSearch(); }
+    else if (e.target.id === 'shopSearch') { ui.shopQuery = e.target.value; applyShopSearch(); }
   }
 
 
@@ -1480,7 +1640,13 @@
   var fb = {};
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
   function stateData(s) {
-    return { places:s.places.map(normPlace), shops:s.shops.map(normShop), updatedAt:s.updatedAt || null };
+    return {
+      places:s.places.map(normPlace), shops:s.shops.map(normShop),
+      deletedPlaceIds:Array.isArray(s.deletedPlaceIds)?s.deletedPlaceIds.slice():[],
+      deletedShopIds:Array.isArray(s.deletedShopIds)?s.deletedShopIds.slice():[],
+      seedMergeVer:s.seedMergeVer || 0,
+      updatedAt:s.updatedAt || null
+    };
   }
   function makeCloudPatch(before, after) {
     var patch = {};
@@ -1498,7 +1664,18 @@
       });
       patch[key] = changes;
     });
+    ['deletedPlaceIds','deletedShopIds'].forEach(function (k) {
+      var a = Array.isArray(after[k]) ? after[k] : [], b = Array.isArray(before[k]) ? before[k] : [];
+      var extra = a.filter(function (id) { return b.indexOf(id) === -1; });
+      if (extra.length) patch[k] = extra;
+    });
+    if ((after.seedMergeVer || 0) !== (before.seedMergeVer || 0)) patch.seedMergeVer = after.seedMergeVer || 0;
     return patch;
+  }
+  function patchHasChanges(patch) {
+    return !!((patch.places && patch.places.length) || (patch.shops && patch.shops.length) ||
+      (patch.deletedPlaceIds && patch.deletedPlaceIds.length) || (patch.deletedShopIds && patch.deletedShopIds.length) ||
+      typeof patch.seedMergeVer === 'number');
   }
   function applyCloudPatch(current, patch) {
     var result=clone(current);
@@ -1510,6 +1687,12 @@
         else if(c.fields && i>=0) Object.assign(result[key][i],c.fields);
       });
     });
+    ['deletedPlaceIds','deletedShopIds'].forEach(function (k) {
+      var cur = Array.isArray(result[k]) ? result[k].slice() : [];
+      (Array.isArray(patch[k]) ? patch[k] : []).forEach(function (id) { if (cur.indexOf(id) === -1) cur.push(id); });
+      result[k] = cur;
+    });
+    if (typeof patch.seedMergeVer === 'number') result.seedMergeVer = Math.max(result.seedMergeVer || 0, patch.seedMergeVer);
     result.updatedAt=Date.now();
     return stateData(result);
   }
@@ -1578,17 +1761,20 @@
   }
   function acceptRemote(data) {
     if(!cloud.ready || cloud.busy || cloud.queue.length) return;
-    state=loadRemoteState(data);
-    cloud.base=clone(state);
+    var incoming=loadRemoteState(data), before=clone(incoming);
+    var merged=applySeedMerge(incoming);
+    state=incoming;
+    cloud.base=before;
     Storage.adapter.save(state);
     render();
     showCloudStatus('● 실시간 공유 중 · ' + (cloud.user.displayName || 'Google 계정'));
+    if(merged) saveCloudChange();
   }
   function saveCloudChange() {
     if(!cloud.ready || !cloud.base) return;
     var patch=makeCloudPatch(cloud.base,state);
     cloud.base=clone(state);
-    if(!patch.places.length && !patch.shops.length) return;
+    if(!patchHasChanges(patch)) return;
     cloud.queue.push(patch); persistCloudQueue(); flushCloudQueue();
   }
   async function flushCloudQueue() {
@@ -1626,7 +1812,11 @@
     try{
       var first=await fb.runTransaction(fb.db,async function(tx){
         var snap=await tx.get(fb.ref);
-        if(snap.exists())return loadRemoteState(snap.data());
+        if(snap.exists()){
+          var remote=loadRemoteState(snap.data());
+          if(applySeedMerge(remote)) tx.set(fb.ref,stateData(remote));
+          return remote;
+        }
         var initial=stateData(state);
         tx.set(fb.ref,initial);
         return initial;
@@ -1734,6 +1924,187 @@
     try{var u=new URL(String(raw||''));return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=1500?u.href:'';}catch(e){return '';}
   }
   function prepPhotoKey(p){return 'photo_'+p.id;}
+  // ── 장소 사진: ① 직접 업로드(placePhotos, 압축 dataURL) → ② 링크(photo_id·photoUrls) → ③ PHOTO_GUIDE 기본 썸네일 ──
+  var PHOTO_LOCAL_KEY = 'dalian-trip-photo-preview-v1';
+  var PHOTO_BUDGET = 700 * 1024; // Firestore 문서 1MB 한도 보호용 base64 누적 상한
+  function readLocalPhotoMap() {
+    try { var m = JSON.parse(localStorage.getItem(PHOTO_LOCAL_KEY) || '{}'); return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {}; } catch (e) { return {}; }
+  }
+  function writeLocalPhotoMap(map) { try { localStorage.setItem(PHOTO_LOCAL_KEY, JSON.stringify(map)); } catch (e) {} }
+  function uploadPhotoMap() {
+    if (prep.user) {
+      var m = prep.data && prep.data.placePhotos;
+      return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+    }
+    return readLocalPhotoMap();
+  }
+  function isDataImagePhoto(v) {
+    return typeof v === 'string' && v.length > 40 && v.length <= 500000 && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+  }
+  function photoLinkUrl(item) {
+    var urls = (prep.data && prep.data.photoUrls && typeof prep.data.photoUrls === 'object' && !Array.isArray(prep.data.photoUrls)) ? prep.data.photoUrls : {};
+    return safePhotoUrl(prep.data && prep.data['photo_' + item.id]) || safePhotoUrl(urls[item.id]);
+  }
+  function photoState(item) {
+    var g = photoGuide(item);
+    var ups = uploadPhotoMap();
+    if (isDataImagePhoto(ups[item.id])) return { kind: 'upload', src: ups[item.id], guide: g, link: '', credit: '', lic: '' };
+    var url = photoLinkUrl(item);
+    if (url) return { kind: 'url', src: url, guide: g, link: url, credit: '', lic: '' };
+    if (g && g.img) return { kind: 'guide', src: g.img, guide: g, link: g.source, credit: g.credit, lic: g.lic };
+    return { kind: '', src: '', guide: g, link: '', credit: '', lic: '' };
+  }
+  function photoSlotHtml(item) {
+    var st = photoState(item);
+    var label = item.name + (st.src ? ' 사진 크게 보기' : ' 사진 추가');
+    if (st.src) {
+      return '<button type="button" class="photo-slot has-photo" data-act="open-photo" data-id="' + esc(item.id) + '" aria-label="' + esc(label) + '">' +
+        '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(st.src) + '" alt="' + esc(item.name) + ' 사진">' +
+        '<span class="ps-fallback" hidden><span class="ps-ico" aria-hidden="true">📷</span><span class="ps-label">사진</span></span></button>';
+    }
+    return '<button type="button" class="photo-slot is-empty" data-act="open-photo" data-id="' + esc(item.id) + '" aria-label="' + esc(label) + '">' +
+      '<span class="ps-ico" aria-hidden="true">📷</span><span class="ps-label">사진</span></button>';
+  }
+  function drawCompressedImage(img, maxSide, quality) {
+    var w = img.naturalWidth || img.width || 0, h = img.naturalHeight || img.height || 0;
+    if (!w || !h) return '';
+    var scale = Math.min(1, maxSide / Math.max(w, h));
+    var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+    var c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    var ctx = c.getContext('2d');
+    if (!ctx) return '';
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(img, 0, 0, cw, ch);
+    try { return c.toDataURL('image/jpeg', quality); } catch (e) { return ''; }
+  }
+  function compressPhotoFile(file, cb) {
+    if (!file) return;
+    if (file.type && !/^image\//i.test(file.type)) { toast('이미지 파일만 올릴 수 있어요'); return; }
+    var objUrl = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      var data = drawCompressedImage(img, 320, 0.72);
+      if (!data) { toast('사진을 변환하지 못했어요 — 다른 사진으로 해 보세요'); return; }
+      if (data.length > 50000) data = drawCompressedImage(img, 240, 0.6);
+      cb(data);
+    };
+    img.onerror = function () {
+      try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      toast('사진을 불러오지 못했어요 — 다른 사진으로 해 보세요');
+    };
+    img.src = objUrl;
+  }
+  function writePhotoMap(next, removedId) {
+    if (prep.user) {
+      if (!prep.ready) { toast('인터넷 연결을 확인해 주세요'); return false; }
+      prep.data.placePhotos = next; // 낙관적 반영 (곧 실시간 스냅샷으로 확정)
+      var payload = { placePhotos: Object.assign({}, next) };
+      if (removedId) payload.placePhotos[removedId] = fb.deleteField ? fb.deleteField() : '';
+      writePrepFields(payload);
+    } else {
+      writeLocalPhotoMap(next);
+    }
+    return true;
+  }
+  function savePlacePhoto(id, dataUrl) {
+    var cur = uploadPhotoMap();
+    var next = Object.assign({}, cur);
+    var others = 0;
+    Object.keys(next).forEach(function (k) { if (k !== id) others += String(next[k] || '').length; });
+    if (others + dataUrl.length > PHOTO_BUDGET) {
+      toast('사진 저장 용량이 거의 찼어요 · 이미지 URL 링크로 추가해 주세요');
+      return;
+    }
+    next[id] = dataUrl;
+    if (!writePhotoMap(next)) return;
+    toast(prep.user ? '사진을 올렸어요 · 은서님 화면에도 바로 보여요' : '사진을 올렸어요 (이 기기 미리보기) · 로그인하면 같이 보여요');
+    render();
+    openPhotoModal(id);
+  }
+  function deletePlacePhoto(id) {
+    var item = findPlace(id) || findShop(id);
+    if (!item) return;
+    if (!window.confirm('“' + item.name + '” 사진을 삭제할까요?')) return;
+    var ups = uploadPhotoMap();
+    if (ups[id]) {
+      var next = Object.assign({}, ups); delete next[id];
+      if (!writePhotoMap(next, id)) return;
+    }
+    var linkKey = 'photo_' + id;
+    if (prep.user && prep.data && prep.data[linkKey]) {
+      if (!prep.ready) { toast('인터넷 연결을 확인해 주세요'); return; }
+      prep.data[linkKey] = '';
+      var f = {}; f[linkKey] = ''; writePrepFields(f);
+    }
+    toast('사진을 삭제했어요');
+    render();
+    openPhotoModal(id);
+  }
+  function savePhotoUrl(id, raw) {
+    var url = safePhotoUrl(raw);
+    if (raw && !url) { toast('https:// 이미지 주소를 확인해 주세요'); return; }
+    if (!prep.user) { toast('로그인하면 링크 사진도 함께 저장돼요'); return; }
+    if (!prep.ready) { toast('인터넷 연결을 확인해 주세요'); return; }
+    var key = 'photo_' + id;
+    prep.data[key] = url;
+    var f = {}; f[key] = url; writePrepFields(f);
+    toast(url ? '사진 링크를 저장했어요' : '사진 링크를 지웠어요');
+    render();
+    openPhotoModal(id);
+  }
+  function openPhotoModal(id) {
+    var item = findPlace(id) || findShop(id);
+    if (!item) return;
+    var st = photoState(item);
+    var name = esc(item.name);
+    var kindTag = st.kind === 'upload' ? '앨범에서 올린 사진' : st.kind === 'url' ? '이미지 링크 사진' : st.kind === 'guide' ? '기본 참고 사진' : '';
+    var viewHtml = st.src
+      ? '<div class="pm-view"><img src="' + esc(st.src) + '" alt="' + name + ' 사진">' + (kindTag ? '<span class="pm-tag">' + kindTag + '</span>' : '') + '</div>'
+      : '<div class="pm-view is-empty"><span class="pm-emoji" aria-hidden="true">📷</span><p>아직 사진이 없어요<br><small>앨범에서 사진을 올리면 카드 왼쪽에 바로 보여요</small></p></div>';
+    var creditHtml = '';
+    if (st.kind === 'guide' && st.credit) {
+      creditHtml = '<p class="pm-credit"><a href="' + esc(st.link) + '" target="_blank" rel="noopener noreferrer">' + esc(st.credit) + '</a>' +
+        (st.lic ? ' · <a href="' + esc(st.lic) + '" target="_blank" rel="noopener noreferrer">라이선스</a>' : '') + '</p>';
+    }
+    var noteHtml = !prep.user
+      ? '<p class="pm-note">🔒 로그인하면 은서님과 같이 보여요 · 지금은 이 기기 미리보기만 저장돼요</p>'
+      : (!prep.ready ? '<p class="pm-note">인터넷 연결을 확인하고 있어요 — 연결되면 저장할 수 있어요</p>' : '');
+    var urlVal = (st.kind === 'url') ? st.src : ((prep.data && prep.data['photo_' + item.id]) ? String(prep.data['photo_' + item.id]) : '');
+    var delBtn = (st.kind === 'upload' || st.kind === 'url')
+      ? '<button type="button" class="btn btn-danger pm-btn" id="pmDelete">사진 삭제</button>' : '';
+    openModal(
+      '<div class="modal-head"><h2>📷 ' + name + ' 사진</h2><button type="button" class="modal-close" data-act="modal-close" aria-label="닫기">✕</button></div>' +
+      '<div class="modal-body pm-body">' +
+        viewHtml +
+        '<div class="pm-actions">' +
+          '<label class="btn btn-primary pm-btn" for="pmFile">' + (st.src ? '📷 앨범에서 사진 바꾸기' : '📷 앨범에서 사진 올리기') + '</label>' +
+          '<input id="pmFile" class="pm-file" type="file" accept="image/*" aria-label="앨범에서 사진 선택">' +
+          delBtn +
+        '</div>' +
+        '<form class="pm-url" id="pmUrlForm" novalidate>' +
+          '<label for="pmUrl">또는 이미지 주소(URL)로 넣기</label>' +
+          '<div class="pm-url-row"><input id="pmUrl" name="url" type="url" inputmode="url" placeholder="https://..." maxlength="1500" value="' + esc(urlVal) + '"><button type="submit" class="btn">저장</button></div>' +
+        '</form>' +
+        creditHtml + noteHtml +
+      '</div>'
+    );
+    var fileInput = document.getElementById('pmFile');
+    if (fileInput) fileInput.addEventListener('change', function () {
+      var f = fileInput.files && fileInput.files[0];
+      try { fileInput.value = ''; } catch (e) {}
+      if (f) compressPhotoFile(f, function (data) { savePlacePhoto(item.id, data); });
+    });
+    var urlForm = document.getElementById('pmUrlForm');
+    if (urlForm) urlForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var raw = String(new FormData(urlForm).get('url') || '').trim();
+      savePhotoUrl(item.id, raw);
+    });
+    var del = document.getElementById('pmDelete');
+    if (del) del.addEventListener('click', function () { deletePlacePhoto(item.id); });
+  }
   function photoGuide(p) {
     var t=p.name+' '+p.zh;
     return PHOTO_GUIDE.find(function(g){return g.match.test(t);}) || null;
@@ -1758,27 +2129,18 @@
     return 'https://www.pinterest.com/search/pins/?q='+encodeURIComponent(q);
   }
   function photoHtml(p,compact) {
-    var g=photoGuide(p), custom=safePhotoUrl(prep.data[prepPhotoKey(p)]), src=custom||(g&&g.img);
-    if(!g&&!custom&&p.cat!=='sight') return '';
+    var st=photoState(p), g=st.guide, src=st.src;
+    if(!g&&p.cat!=='sight') return '';
     var query=imageSearch(p,g);
     var pinLink=p.cat==='sight'?'<a class="dp-pin" href="'+esc(pinterestSearch(p,g))+'" target="_blank" rel="noopener noreferrer">핀터 ↗</a>':'';
-    var pic=src?'<a class="dp-photo-thumb" href="'+esc(custom||g.source)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'" alt="'+esc(p.name)+' 참고 사진"><span class="dp-photo-fallback" hidden>사진 불러오기 실패</span></a>':'';
-    return '<div class="dp-photo'+(compact?' dp-compact':'')+'">'+pic+'<div class="dp-photo-copy"><strong>📷 사진 스팟</strong><p>'+esc(g?g.tip:'현장 사진 레퍼런스를 모아보세요.')+'</p><div class="dp-links"><a href="'+esc(query)+'" target="_blank" rel="noopener noreferrer">사진 레퍼런스 ↗</a>'+pinLink+'<button type="button" data-act="dp-edit-photo" data-id="'+esc(p.id)+'">사진 링크 '+(custom?'수정':'추가')+'</button></div>'+
-      (!custom&&g&&g.img?'<div class="dp-credit"><a target="_blank" rel="noopener noreferrer" href="'+esc(g.source)+'">'+esc(g.credit)+'</a> · <a href="'+esc(g.lic)+'" target="_blank" rel="noopener noreferrer">라이선스</a></div>':'')+'</div></div>';
+    var pic=(compact&&src)?'<button type="button" class="dp-photo-thumb dp-photo-btn" data-act="open-photo" data-id="'+esc(p.id)+'" aria-label="'+esc(p.name)+' 사진 크게 보기"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'" alt="'+esc(p.name)+' 참고 사진"><span class="dp-photo-fallback" hidden>사진 불러오기 실패</span></button>':'';
+    var credit=(st.kind==='guide'&&g&&g.img)?'<div class="dp-credit"><a target="_blank" rel="noopener noreferrer" href="'+esc(g.source)+'">'+esc(g.credit)+'</a> · <a href="'+esc(g.lic)+'" target="_blank" rel="noopener noreferrer">라이선스</a></div>':'';
+    return '<div class="dp-photo'+(compact?' dp-compact':'')+'">'+pic+'<div class="dp-photo-copy"><strong>📷 사진 스팟</strong><p>'+esc(g?g.tip:'현장 사진 레퍼런스를 모아보세요.')+'</p><div class="dp-links"><a href="'+esc(query)+'" target="_blank" rel="noopener noreferrer">사진 레퍼런스 ↗</a>'+pinLink+'<button type="button" data-act="open-photo" data-id="'+esc(p.id)+'">사진 '+(src?'변경':'추가')+'</button></div>'+credit+'</div></div>';
   }
   function orderHtml(p) {
     var o=ORDER_GUIDE.find(function(g){return g.match.test(p.name+' '+p.zh);});
     if(!o)return '';
     return '<details class="dp-order"><summary>🥢 중국어 주문 메뉴</summary>'+o.rows.map(function(r){return '<div class="dp-order-line"><div><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></div><button type="button" data-act="dp-copy" data-text="'+esc(r[1])+'">복사</button></div>';}).join('')+'<p class="dp-muted">'+esc(o.note)+'</p></details>';
-  }
-  function editPhoto(p) {
-    if(!prep.ready){toast('준비 데이터가 연결된 후 수정할 수 있어요');return;}
-    openModal('<div class="modal-head"><h2>사진 링크</h2><button type="button" class="modal-close" data-act="modal-close">✕</button></div><form class="modal-body" id="dpPhotoForm"><div class="field"><label>'+esc(p.name)+'의 공개 이미지 주소 (HTTPS)</label><input type="url" name="url" placeholder="https://..." value="'+esc(prep.data[prepPhotoKey(p)]||'')+'" maxlength="1500"><span class="hint">공개 이미지 파일 주소를 넣어주세요. 개인 사진·비공개 링크는 넣지 마세요. 비우면 기본 사진으로 돌아갑니다.</span></div><div class="modal-foot"><button type="button" class="btn" data-act="modal-close">취소</button><button type="submit" class="btn btn-primary">저장</button></div></form>');
-    document.getElementById('dpPhotoForm').addEventListener('submit',function(e){
-      e.preventDefault();var raw=String(new FormData(e.target).get('url')||'').trim(), url=safePhotoUrl(raw);
-      if(raw&&!url){toast('https:// 이미지 주소를 확인해 주세요');return;}
-      writePrep(prepPhotoKey(p),url);closeModal();
-    });
   }
   // ── 쇼핑 위시리스트: 현서·은서 칸 분리 + 직접 추가/수정/삭제 ──
   var wishFilter = 'all';
@@ -1928,7 +2290,7 @@
       '<section class="card dp-section"><h2>플랜 B · 당일 확인</h2><div class="dp-tip"><b>1/12 · 늦은 배달</b><p>원기운교는 영업 중인 지점을 먼저 확인하고, 품절/마감이면 다른 지점 또는 근처 식당으로.</p></div><div class="dp-tip"><b>1/13 · 바람·날씨</b><p>야외 전망대나 성해광장 대신 실내 쇼핑·서점·미술관. 레이저쇼는 운영 여부 확인 후 이동.</p></div><div class="dp-tip"><b>1/14 · 출국</b><p>마지막 카페·쇼핑은 공항 이동과 수속 시간을 우선해서 조절.</p></div><div class="dp-tip"><b>예약·영업시간</b><p>七喵美甲, 尚鼎美学(金地中心店), 鸥迪足道(东港华乐店): 지점·예약 가능 여부를 방문 전에 확인.</p></div></section>';
   }
   function prepStatus(s){prep.status=s;var e=document.getElementById('dp-status');if(e)e.textContent=s;}
-  function prepRedraw(){if(ui.tab==='prep')renderPrep();else if(ui.tab==='places')renderPlaces();else if(ui.tab==='route'){var mc=document.getElementById('miniCard');if(mc)mc.innerHTML=miniCardHtml();}}
+  function prepRedraw(){if(ui.tab==='prep')renderPrep();else if(ui.tab==='places')renderPlaces();else if(ui.tab==='shops')renderShops();else if(ui.tab==='route'){var mc=document.getElementById('miniCard');if(mc)mc.innerHTML=miniCardHtml();}}
   function disconnectPrep(){if(prep.unsubscribe)prep.unsubscribe();prep.unsubscribe=null;prep.ready=false;prep.user=null;prep.data={};prep.pending=0;prepStatus('공유 준비 중…');}
   function connectPrep(user) {
     disconnectPrep();prep.user=user;
@@ -1958,8 +2320,8 @@
     els.views.share.parentNode.insertBefore(view,els.views.share);els.views.prep=view;
     var tab=document.createElement('button');tab.type='button';tab.className='tab';tab.setAttribute('data-tab','prep');tab.textContent='준비';
     var share=els.tabs.querySelector('[data-tab="share"]');els.tabs.insertBefore(tab,share||null);
-    var style=document.createElement('style');style.textContent='#tabs{grid-template-columns:repeat(5,minmax(0,1fr))!important}#tabs .tab{min-width:0;padding-left:5px;padding-right:5px}.dp-photo{display:flex;align-items:flex-start;gap:11px;background:#f9f7fb;border:1px solid #e8e1ef;border-radius:13px;padding:10px;margin:9px 0}.dp-photo-thumb{display:block;flex:0 0 104px;max-width:34%;font-size:11px;color:#6d5e77;overflow:hidden;border-radius:9px}.dp-photo img{display:block;width:100%;height:95px;object-fit:cover}.dp-photo-copy{flex:1;min-width:0;font-size:12px;line-height:1.45}.dp-photo-copy p{margin:4px 0;color:#5f5569}.dp-links{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.dp-links a,.dp-links button,.dp-order button,.dp-buy button{font:inherit;font-weight:650;color:#7654a3;background:#fff;border:1px solid #e0d7ec;border-radius:8px;padding:4px 7px;cursor:pointer;text-decoration:none;white-space:nowrap}.dp-links a.dp-pin{color:#7a8798;border-color:#dfe4ea;background:#f8fafc;font-weight:600}.dp-credit{font-size:10px;margin-top:5px;overflow-wrap:anywhere}.dp-credit a{color:#777}.dp-compact{margin:8px 0 0;padding:7px}.dp-compact .dp-photo-thumb{flex-basis:72px}.dp-compact img{height:72px}.dp-order{margin:9px 0;padding:9px 10px;border-radius:12px;border:1px solid #e5dce8;background:#fff}.dp-order summary{font-weight:700;cursor:pointer;font-size:13px}.dp-order-line,.dp-buy{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee8ef;font-size:13px}.dp-order-line small,.dp-buy small{display:block;margin-top:4px;overflow-wrap:anywhere;color:#6a5b70}.dp-order-line div,.dp-buy div{flex:1;min-width:0}.dp-muted{font-size:12px;color:#766c7b;line-height:1.5}.dp-section{margin:12px 0;padding:16px}.dp-section h2{font-size:18px;margin:0 0 10px}.dp-section h2 small{font-size:13px;color:#786a85}.dp-progress{height:8px;background:#f0e8f4;border-radius:20px;overflow:hidden}.dp-progress span{display:block;height:100%;background:#a28ac3;border-radius:20px}.dp-check-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px;gap:10px;align-items:center;font-size:13px}.dp-check-grid b:not(:first-child){text-align:center;font-size:12px}.dp-check-grid input{justify-self:center}.dp-section input[type=checkbox]{width:20px;height:20px;accent-color:#9574bc}.dp-tip{padding:10px 0;border-bottom:1px solid #eee8ef;font-size:13px;line-height:1.5}.dp-tip p{margin:3px 0;color:#65596c}.dp-gap{font-size:11px;color:#746682;margin:4px 0;text-align:center}.dp-consensus{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:700;color:#9165bd}';document.head.appendChild(style);
-    document.addEventListener('error',function(e){if(e.target&&e.target.matches&&e.target.matches('.dp-photo img')){e.target.hidden=true;var f=e.target.nextElementSibling;if(f)f.hidden=false;}},true);
+    var style=document.createElement('style');style.textContent='#tabs{grid-template-columns:repeat(5,minmax(0,1fr))!important}#tabs .tab{min-width:0;padding-left:5px;padding-right:5px}.dp-photo{display:flex;align-items:flex-start;gap:11px;background:#fff7fa;border:1px solid #f7e2eb;border-radius:13px;padding:10px;margin:9px 0}.dp-photo-thumb{display:block;flex:0 0 104px;max-width:34%;font-size:11px;color:#6d5e77;overflow:hidden;border-radius:9px}.dp-photo img{display:block;width:100%;height:95px;object-fit:cover}.dp-photo-copy{flex:1;min-width:0;font-size:12px;line-height:1.45}.dp-photo-copy p{margin:4px 0;color:#5f5569}.dp-links{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.dp-links a,.dp-links button,.dp-order button,.dp-buy button{font:inherit;font-weight:650;color:#b04a78;background:#fff;border:1px solid #f6dbe6;border-radius:8px;padding:4px 7px;cursor:pointer;text-decoration:none;white-space:nowrap}.dp-links a.dp-pin{color:#7a8798;border-color:#dfe4ea;background:#f8fafc;font-weight:600}.dp-credit{font-size:10px;margin-top:5px;overflow-wrap:anywhere}.dp-credit a{color:#777}.dp-compact{margin:8px 0 0;padding:7px}.dp-compact .dp-photo-thumb{flex-basis:72px}.dp-compact img{height:72px}.dp-order{margin:9px 0;padding:9px 10px;border-radius:12px;border:1px solid #e5dce8;background:#fff}.dp-order summary{font-weight:700;cursor:pointer;font-size:13px}.dp-order-line,.dp-buy{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee8ef;font-size:13px}.dp-order-line small,.dp-buy small{display:block;margin-top:4px;overflow-wrap:anywhere;color:#6a5b70}.dp-order-line div,.dp-buy div{flex:1;min-width:0}.dp-muted{font-size:12px;color:#766c7b;line-height:1.5}.dp-section{margin:12px 0;padding:16px}.dp-section h2{font-size:18px;margin:0 0 10px}.dp-section h2 small{font-size:13px;color:#786a85}.dp-progress{height:8px;background:#fbe9f0;border-radius:20px;overflow:hidden}.dp-progress span{display:block;height:100%;background:linear-gradient(90deg,#ff9cbb,#ffc247);border-radius:20px}.dp-check-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px;gap:10px;align-items:center;font-size:13px}.dp-check-grid b:not(:first-child){text-align:center;font-size:12px}.dp-check-grid input{justify-self:center}.dp-section input[type=checkbox]{width:20px;height:20px;accent-color:#9574bc}.dp-tip{padding:10px 0;border-bottom:1px solid #eee8ef;font-size:13px;line-height:1.5}.dp-tip p{margin:3px 0;color:#65596c}.dp-gap{font-size:11px;color:#746682;margin:4px 0;text-align:center}.dp-consensus{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:700;color:#9165bd}';document.head.appendChild(style);
+    document.addEventListener('error',function(e){if(!e.target||!e.target.matches)return;if(e.target.matches('.dp-photo img')||e.target.matches('.photo-slot img')){e.target.hidden=true;var f=e.target.nextElementSibling;if(f)f.hidden=false;}},true);
   }
   function gapHtml(a,b){
     var pieces=[];
@@ -2026,6 +2388,9 @@
     makePayload: makePayload,
     applyDelta: applyDelta,
     lzwCompress: lzwCompress,
-    lzwDecompress: lzwDecompress
+    lzwDecompress: lzwDecompress,
+    applySeedMerge: applySeedMerge,
+    drawCompressedImage: drawCompressedImage,
+    photoState: photoState
   };
 })();

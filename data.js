@@ -263,6 +263,14 @@
     places: PLACES,
     shops: SHOPS,
     shopStatuses: ['확인 전', '문의 중', '예약 가능', '마감', '예약 완료', '예약 확정'],
-    shopChannels: ['미정', '위챗', '메이투안', 'DM', '현장', '디엔핑']
+    shopChannels: ['미정', '위챗', '메이투안', 'DM', '현장', '디엔핑'],
+    // 이미 공유 저장소를 쓰는 기기에도 새 기본 항목만 안전하게 1회 합치는 버전 정보
+    seedMerge: {
+      version: 2,
+      newPlaceIds: ['p67'],
+      newShopIds: ['s09'],
+      enrichPlaceIds: ['p02', 'p15'],
+      enrichShopIds: ['s07']
+    }
   };
 })();
