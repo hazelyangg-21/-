@@ -1677,19 +1677,24 @@
   // Trip guide and shared preparation: kept separate from the existing trip/rating document.
   var prep = { data:{}, unsubscribe:null, ready:false, pending:0, status:'공유 준비 중…', user:null };
   var PHOTO_GUIDE = [
-    {match:/항동오거리|항동5|항동오가|港东五街/i, tip:'도로 끝 바다와 선박을 한 프레임에. 보도에서만 촬영하고 차량 통행에 주의!', query:'大连 港东五街 长江路 海边 大船'},
-    {match:/동방수성|东方水城/i,tip:'운하 다리와 유럽풍 건물. 낮에 물빛을 살려 찍기.',query:'大连 东方水城 运河'},
-    {match:/동관지에|동관가|东关街/i,tip:'벽돌 골목, 레트로 상점 간판, 따뜻한 색감의 스냅.',query:'大连 东关街 历史街区'},
-    {match:/700cc/i,tip:'매장 외관과 컵을 함께 찍기. 지점 확인 후 방문.',query:'大连 700cc 奶茶'},
-    {match:/연화산|莲花山/i,tip:'높은 곳에서 바다와 성해만대교를 함께 담기. 겨울 바람·계단 주의.',query:'大连 莲花山观景台 星海湾大桥'},
-    {match:/성해광장|싱하이광장|星海广场/i,tip:'광장과 바다의 넓은 구도. 야간 조명은 당일 운영 여부 확인.',query:'大连 星海广场 夜景',img:'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Xinghai_square_middle.JPG/330px-Xinghai_square_middle.JPG',source:'https://commons.wikimedia.org/wiki/File:Xinghai_square_middle.JPG',credit:'JesseW900 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
-    {match:/중산광장|中山广场/i,tip:'원형 광장과 근대 건축물의 외관. 차량 통행에 주의.',query:'大连 中山广场 建筑',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/Zhongshan_Square%2C_Dalian.jpg/330px-Zhongshan_Square%2C_Dalian.jpg',source:'https://commons.wikimedia.org/wiki/File:Zhongshan_Square,_Dalian.jpg',credit:'MR+G · CC BY 2.0',lic:'https://creativecommons.org/licenses/by/2.0/'},
-    {match:/캐슬호텔|캐슬 호텔|一方城堡|Castle Hotel/i,tip:'호텔 외관과 테라스; 투숙객 외 출입 가능 여부를 문의하기.',query:'大连 一方城堡 豪华精选酒店',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg/330px-2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg',source:'https://commons.wikimedia.org/wiki/File:2025年大连一方城堡豪华精选酒店.jpg',credit:'名字长的让人受不了 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
-    {match:/청운가|青云|남산루|南山路|보위항|保卫巷|분투항|奋斗巷/i,tip:'조용한 골목, 오래된 건물과 카페 외관. 주민 동선 및 사생활 존중.',query:''},
-    {match:/미술관|美术馆/i,tip:'전시·건축 실내 스팟. 운영 및 사진 촬영 규정 확인.',query:'大连 美术馆'},
-    {match:/서점|盛文北方新生活/i,tip:'실내 서가와 인테리어. 영업시간 확인.',query:'大连 盛文北方新生活'},
-    {match:/MOOJAR|마호|魔壶/i,tip:'大连 글자가 있는 벽 앞에서 스냅.',query:'大连 魔壶咖啡店 MOOJAR'},
-    {match:/트램|전차|201路/i,tip:'201번 전차 외관과 거리 풍경. 승차와 안전이 먼저!',query:'大连 201路 有轨电车'}
+    {match:/항동오거리|항동5|항동오가|港东五街/i, tip:'도로 끝 바다와 선박을 한 프레임에. 보도에서만 촬영하고 차량 통행에 주의!', query:'대련 항동오거리 바다 선박', pin:'dalian gangdong 5th street photo'},
+    {match:/동방수성|东方水城/i,tip:'운하 다리와 유럽풍 건물. 낮에 물빛을 살려 찍기.',query:'대련 동방수성 운하', pin:'dalian venice water city'},
+    {match:/트램|전차|201路|有轨电车/i,tip:'201번 전차 외관과 거리 풍경. 승차와 안전이 먼저!',query:'대련 201번 노면전차', pin:'dalian 201 tram'},
+    {match:/동관지에|동관가|东关街/i,tip:'벽돌 골목, 레트로 상점 간판, 따뜻한 색감의 스냅.',query:'대련 동관지에 거리', pin:'dalian dongguan street'},
+    {match:/700cc/i,tip:'매장 외관과 컵을 함께 찍기. 지점 확인 후 방문.',query:'대련 700cc 밀크티'},
+    {match:/연화산|莲花山/i,tip:'높은 곳에서 바다와 성해만대교를 함께 담기. 겨울 바람·계단 주의.',query:'대련 연화산 전망대 성해만대교', pin:'dalian lianhua mountain view'},
+    {match:/성해광장|싱하이광장|星海广场/i,tip:'광장과 바다의 넓은 구도. 야간 조명은 당일 운영 여부 확인.',query:'대련 성해광장 야경',pin:'dalian xinghai square',img:'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Xinghai_square_middle.JPG/330px-Xinghai_square_middle.JPG',source:'https://commons.wikimedia.org/wiki/File:Xinghai_square_middle.JPG',credit:'JesseW900 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
+    {match:/중산광장|中山广场/i,tip:'원형 광장과 근대 건축물의 외관. 차량 통행에 주의.',query:'대련 중산광장 근대건축',pin:'dalian zhongshan square',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/Zhongshan_Square%2C_Dalian.jpg/330px-Zhongshan_Square%2C_Dalian.jpg',source:'https://commons.wikimedia.org/wiki/File:Zhongshan_Square,_Dalian.jpg',credit:'MR+G · CC BY 2.0',lic:'https://creativecommons.org/licenses/by/2.0/'},
+    {match:/바이레도|Byredo|Le Chemin|百瑞德/i,tip:'호텔 1층 프런트에서 파는 Byredo Le Chemin 제품 사진. 호텔 외관이 아니라 향수·바디워시 제품만 확인.',query:'Byredo Le Chemin body wash'},
+    {match:/캐슬호텔|캐슬 호텔|一方城堡|Castle Hotel/i,tip:'호텔 외관과 테라스; 투숙객 외 출입 가능 여부를 문의하기.',query:'대련 캐슬호텔 전망 테라스',pin:'dalian castle hotel terrace',img:'https://upload.wikimedia.org/wikipedia/commons/thumb/7/71/2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg/330px-2025%E5%B9%B4%E5%A4%A7%E8%BF%9E%E4%B8%80%E6%96%B9%E5%9F%8E%E5%A0%A1%E8%B1%AA%E5%8D%8E%E7%B2%BE%E9%80%89%E9%85%92%E5%BA%97.jpg',source:'https://commons.wikimedia.org/wiki/File:2025年大连一方城堡豪华精选酒店.jpg',credit:'名字长的让人受不了 · CC BY-SA 4.0',lic:'https://creativecommons.org/licenses/by-sa/4.0/'},
+    {match:/청운가|青云|보위항|保卫巷|분투항|奋斗巷/i,tip:'조용한 골목, 오래된 건물과 카페 외관. 주민 동선 및 사생활 존중.',query:'대련 청운가 보위항 카페 골목', pin:'dalian qingyun street photo'},
+    {match:/남산루|南山路/i,tip:'카페·편의점·젤라또가 이어지는 시티워크 거리. 가게 외관 위주로 가볍게.',query:'대련 남산루 카페 거리', pin:'dalian nanshan road cafe'},
+    {match:/미술관|美术馆/i,tip:'전시·건축 실내 스팟. 운영 및 사진 촬영 규정 확인.',query:'대련 미술관', pin:'dalian art museum'},
+    {match:/서점|盛文北方新生活/i,tip:'실내 서가와 인테리어. 영업시간 확인.',query:'대련 盛文北方新生活 서점', pin:'dalian shengwen bookstore'},
+    {match:/MOOJAR|마호|魔壶/i,tip:'大连 글자가 있는 벽 앞에서 스냅.',query:'대련 마호커피 MOOJAR'},
+    {match:/서안로|西安路夜市/i,tip:'야시장 노점과 간판 위주로. 겨울엔 일찍 마감하니 시간 확인.',query:'대련 서안로 야시장', pin:'dalian xian road night market'},
+    {match:/Niko|自助照相馆/i,tip:'파빌리온 뒤 셀프 사진관. 네 컷 포즈 참고용.',query:'대련 Niko 셀프사진관', pin:'dalian niko photo studio'},
+    {match:/TRI PHOTO/i,tip:'중국 감성 네 컷 사진 스타일 참고용.',query:'대련 TRI PHOTO 네컷', pin:'dalian tri photo booth'}
   ];
   var ORDER_GUIDE = [
     {match:/원기운교|袁记云饺/i, rows:[['새우·게알 완탕','鲜虾蟹籽云吞'],['소 10개 / 대 15개','小份10个 / 大份15个'],['비빔 소스','网红混酱干拌'],['면 1개 추가','加1份面'],['소스 넉넉히, 땅콩소스 많이','多酱拌，花生酱多一点']],note:'노션 메모: 20~25元 예상. 22시 배달은 영업 중인 지점 다시 확인.'},
@@ -1733,15 +1738,32 @@
     var t=p.name+' '+p.zh;
     return PHOTO_GUIDE.find(function(g){return g.match.test(t);}) || null;
   }
+  function photoQueryText(p,g) {
+    var q=String(g&&g.query||'').replace(/\s+/g,' ').trim();
+    if(!q){
+      q=String(p.zh||p.name||'').replace(/地铁站|地铁/g,' ').replace(/\s+/g,' ').trim();
+      if(q&&!/大连|대련|다롄/.test(q)) q='대련 '+q;
+    }
+    return q.replace(/^(大连|대련|다롄)\s+\1\s+/,'$1 ');
+  }
   function imageSearch(p,g) {
-    return 'https://image.baidu.com/search/index?tn=baiduimage&word='+encodeURIComponent(g&&g.query||'大连 '+(p.zh||p.name));
+    return 'https://www.google.com/search?tbm=isch&q='+encodeURIComponent(photoQueryText(p,g));
+  }
+  function pinterestSearch(p,g) {
+    var q=String(g&&g.pin||'').replace(/\s+/g,' ').trim();
+    if(!q){
+      q=String(p.zh||p.name||'').replace(/地铁站|地铁/g,' ').replace(/\s+/g,' ').trim();
+      if(q) q='dalian '+q;
+    }
+    return 'https://www.pinterest.com/search/pins/?q='+encodeURIComponent(q);
   }
   function photoHtml(p,compact) {
     var g=photoGuide(p), custom=safePhotoUrl(prep.data[prepPhotoKey(p)]), src=custom||(g&&g.img);
     if(!g&&!custom&&p.cat!=='sight') return '';
     var query=imageSearch(p,g);
+    var pinLink=p.cat==='sight'?'<a class="dp-pin" href="'+esc(pinterestSearch(p,g))+'" target="_blank" rel="noopener noreferrer">핀터 ↗</a>':'';
     var pic=src?'<a class="dp-photo-thumb" href="'+esc(custom||g.source)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'" alt="'+esc(p.name)+' 참고 사진"><span class="dp-photo-fallback" hidden>사진 불러오기 실패</span></a>':'';
-    return '<div class="dp-photo'+(compact?' dp-compact':'')+'">'+pic+'<div class="dp-photo-copy"><strong>📷 사진 스팟</strong><p>'+esc(g?g.tip:'현장 사진 레퍼런스를 모아보세요.')+'</p><div class="dp-links"><a href="'+esc(query)+'" target="_blank" rel="noopener noreferrer">사진 레퍼런스 ↗</a><button type="button" data-act="dp-edit-photo" data-id="'+esc(p.id)+'">사진 링크 '+(custom?'수정':'추가')+'</button></div>'+
+    return '<div class="dp-photo'+(compact?' dp-compact':'')+'">'+pic+'<div class="dp-photo-copy"><strong>📷 사진 스팟</strong><p>'+esc(g?g.tip:'현장 사진 레퍼런스를 모아보세요.')+'</p><div class="dp-links"><a href="'+esc(query)+'" target="_blank" rel="noopener noreferrer">사진 레퍼런스 ↗</a>'+pinLink+'<button type="button" data-act="dp-edit-photo" data-id="'+esc(p.id)+'">사진 링크 '+(custom?'수정':'추가')+'</button></div>'+
       (!custom&&g&&g.img?'<div class="dp-credit"><a target="_blank" rel="noopener noreferrer" href="'+esc(g.source)+'">'+esc(g.credit)+'</a> · <a href="'+esc(g.lic)+'" target="_blank" rel="noopener noreferrer">라이선스</a></div>':'')+'</div></div>';
   }
   function orderHtml(p) {
@@ -1936,7 +1958,7 @@
     els.views.share.parentNode.insertBefore(view,els.views.share);els.views.prep=view;
     var tab=document.createElement('button');tab.type='button';tab.className='tab';tab.setAttribute('data-tab','prep');tab.textContent='준비';
     var share=els.tabs.querySelector('[data-tab="share"]');els.tabs.insertBefore(tab,share||null);
-    var style=document.createElement('style');style.textContent='#tabs{grid-template-columns:repeat(5,minmax(0,1fr))!important}#tabs .tab{min-width:0;padding-left:5px;padding-right:5px}.dp-photo{display:flex;align-items:flex-start;gap:11px;background:#f9f7fb;border:1px solid #e8e1ef;border-radius:13px;padding:10px;margin:9px 0}.dp-photo-thumb{display:block;flex:0 0 104px;max-width:34%;font-size:11px;color:#6d5e77;overflow:hidden;border-radius:9px}.dp-photo img{display:block;width:100%;height:95px;object-fit:cover}.dp-photo-copy{flex:1;min-width:0;font-size:12px;line-height:1.45}.dp-photo-copy p{margin:4px 0;color:#5f5569}.dp-links{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.dp-links a,.dp-links button,.dp-order button,.dp-buy button{font:inherit;font-weight:650;color:#7654a3;background:#fff;border:1px solid #e0d7ec;border-radius:8px;padding:5px 7px;cursor:pointer;text-decoration:none}.dp-credit{font-size:10px;margin-top:5px;overflow-wrap:anywhere}.dp-credit a{color:#777}.dp-compact{margin:8px 0 0;padding:7px}.dp-compact .dp-photo-thumb{flex-basis:72px}.dp-compact img{height:72px}.dp-order{margin:9px 0;padding:9px 10px;border-radius:12px;border:1px solid #e5dce8;background:#fff}.dp-order summary{font-weight:700;cursor:pointer;font-size:13px}.dp-order-line,.dp-buy{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee8ef;font-size:13px}.dp-order-line small,.dp-buy small{display:block;margin-top:4px;overflow-wrap:anywhere;color:#6a5b70}.dp-order-line div,.dp-buy div{flex:1;min-width:0}.dp-muted{font-size:12px;color:#766c7b;line-height:1.5}.dp-section{margin:12px 0;padding:16px}.dp-section h2{font-size:18px;margin:0 0 10px}.dp-section h2 small{font-size:13px;color:#786a85}.dp-progress{height:8px;background:#f0e8f4;border-radius:20px;overflow:hidden}.dp-progress span{display:block;height:100%;background:#a28ac3;border-radius:20px}.dp-check-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px;gap:10px;align-items:center;font-size:13px}.dp-check-grid b:not(:first-child){text-align:center;font-size:12px}.dp-check-grid input{justify-self:center}.dp-section input[type=checkbox]{width:20px;height:20px;accent-color:#9574bc}.dp-tip{padding:10px 0;border-bottom:1px solid #eee8ef;font-size:13px;line-height:1.5}.dp-tip p{margin:3px 0;color:#65596c}.dp-gap{font-size:11px;color:#746682;margin:4px 0;text-align:center}.dp-consensus{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:700;color:#9165bd}';document.head.appendChild(style);
+    var style=document.createElement('style');style.textContent='#tabs{grid-template-columns:repeat(5,minmax(0,1fr))!important}#tabs .tab{min-width:0;padding-left:5px;padding-right:5px}.dp-photo{display:flex;align-items:flex-start;gap:11px;background:#f9f7fb;border:1px solid #e8e1ef;border-radius:13px;padding:10px;margin:9px 0}.dp-photo-thumb{display:block;flex:0 0 104px;max-width:34%;font-size:11px;color:#6d5e77;overflow:hidden;border-radius:9px}.dp-photo img{display:block;width:100%;height:95px;object-fit:cover}.dp-photo-copy{flex:1;min-width:0;font-size:12px;line-height:1.45}.dp-photo-copy p{margin:4px 0;color:#5f5569}.dp-links{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.dp-links a,.dp-links button,.dp-order button,.dp-buy button{font:inherit;font-weight:650;color:#7654a3;background:#fff;border:1px solid #e0d7ec;border-radius:8px;padding:4px 7px;cursor:pointer;text-decoration:none;white-space:nowrap}.dp-links a.dp-pin{color:#7a8798;border-color:#dfe4ea;background:#f8fafc;font-weight:600}.dp-credit{font-size:10px;margin-top:5px;overflow-wrap:anywhere}.dp-credit a{color:#777}.dp-compact{margin:8px 0 0;padding:7px}.dp-compact .dp-photo-thumb{flex-basis:72px}.dp-compact img{height:72px}.dp-order{margin:9px 0;padding:9px 10px;border-radius:12px;border:1px solid #e5dce8;background:#fff}.dp-order summary{font-weight:700;cursor:pointer;font-size:13px}.dp-order-line,.dp-buy{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee8ef;font-size:13px}.dp-order-line small,.dp-buy small{display:block;margin-top:4px;overflow-wrap:anywhere;color:#6a5b70}.dp-order-line div,.dp-buy div{flex:1;min-width:0}.dp-muted{font-size:12px;color:#766c7b;line-height:1.5}.dp-section{margin:12px 0;padding:16px}.dp-section h2{font-size:18px;margin:0 0 10px}.dp-section h2 small{font-size:13px;color:#786a85}.dp-progress{height:8px;background:#f0e8f4;border-radius:20px;overflow:hidden}.dp-progress span{display:block;height:100%;background:#a28ac3;border-radius:20px}.dp-check-grid{display:grid;grid-template-columns:minmax(0,1fr) 38px 38px;gap:10px;align-items:center;font-size:13px}.dp-check-grid b:not(:first-child){text-align:center;font-size:12px}.dp-check-grid input{justify-self:center}.dp-section input[type=checkbox]{width:20px;height:20px;accent-color:#9574bc}.dp-tip{padding:10px 0;border-bottom:1px solid #eee8ef;font-size:13px;line-height:1.5}.dp-tip p{margin:3px 0;color:#65596c}.dp-gap{font-size:11px;color:#746682;margin:4px 0;text-align:center}.dp-consensus{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:700;color:#9165bd}';document.head.appendChild(style);
     document.addEventListener('error',function(e){if(e.target&&e.target.matches&&e.target.matches('.dp-photo img')){e.target.hidden=true;var f=e.target.nextElementSibling;if(f)f.hidden=false;}},true);
   }
   function gapHtml(a,b){
